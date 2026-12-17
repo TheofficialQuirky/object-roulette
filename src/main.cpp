@@ -2,6 +2,7 @@
 #include <Geode/modify/CCNode.hpp>
 #include <Geode/modify/CCSprite.hpp>
 #include <Geode/modify/CCLabelBMFont.hpp>
+#include <Geode/modify/CCLabelTTF.hpp>
 #include <Geode/modify/CCLayerGradient.hpp>
 #include <Geode/modify/CCMenuItemSpriteExtra.hpp>
 #include <random>
@@ -23,7 +24,8 @@ float getRandomHueShift() {
     return dis(gen);
 }
 ccColor3B hueToBrightColor(float hue) {
-    float h = hue * 360.0f;
+    float h = std::fmod(hue, 1.0f) * 360.0f;
+    if (h < 0.0f) h += 360.0f;
     float c = 1.0f;
     float x = c * (1.0f - std::abs(std::fmod(h / 60.0f, 2.0f) - 1.0f));
     float r = 0, g = 0, b = 0;
@@ -106,6 +108,35 @@ void markDoneRecursive(CCNode* node) {
         }
     }
 }
+void colorizeBMFont(CCLabelBMFont* label, float hue) {
+    if (!label) return;
+    label->setCascadeColorEnabled(false);
+    std::string fnt = label->getFntFile() ? label->getFntFile() : "";
+    bool isGold = fnt.find("goldFont") != std::string::npos;
+    if (isGold) {
+        label->setShaderProgram(getSharedHueShader());
+        if (auto children = label->getChildren()) {
+            for (auto child : CCArrayExt<CCNode>(children)) {
+                child->setUserObject("taste-the-rainbow-done"_spr, CCBool::create(true));
+                if (auto sprite = typeinfo_cast<CCSprite*>(child)) {
+                    sprite->setUserObject("taste-the-rainbow-hue"_spr, HueData::create(hue));
+                    sprite->setShaderProgram(getSharedHueShader());
+                }
+            }
+        }
+    } else {
+        ccColor3B col = hueToBrightColor(hue);
+        label->setColor(col);
+        if (auto children = label->getChildren()) {
+            for (auto child : CCArrayExt<CCNode>(children)) {
+                child->setUserObject("taste-the-rainbow-done"_spr, CCBool::create(true));
+                if (auto sprite = typeinfo_cast<CCSprite*>(child)) {
+                    sprite->setColor(col);
+                }
+            }
+        }
+    }
+}
 void applyUnifiedHue(CCNode* node, float hue, bool buttonsOnly = false) {
     if (!node) return;
     if (typeinfo_cast<GameObject*>(node)) return;
@@ -113,17 +144,13 @@ void applyUnifiedHue(CCNode* node, float hue, bool buttonsOnly = false) {
     node->setUserObject("taste-the-rainbow-done"_spr, CCBool::create(true));
     if (auto label = typeinfo_cast<CCLabelBMFont*>(node)) {
         label->setUserObject("taste-the-rainbow-hue"_spr, HueData::create(hue));
-        label->setCascadeColorEnabled(false);
-        auto col = hueToBrightColor(hue);
-        label->setColor(col);
-        if (auto children = label->getChildren()) {
-            for (auto child : CCArrayExt<CCNode>(children)) {
-                child->setUserObject("taste-the-rainbow-done"_spr, CCBool::create(true));
-                if (auto rgba = typeinfo_cast<CCRGBAProtocol*>(child)) {
-                    rgba->setColor(col);
-                }
-            }
-        }
+        colorizeBMFont(label, hue);
+        return;
+    }
+    if (auto ttf = typeinfo_cast<CCLabelTTF*>(node)) {
+        ttf->setUserObject("taste-the-rainbow-hue"_spr, HueData::create(hue));
+        ttf->setCascadeColorEnabled(false);
+        ttf->setColor(hueToBrightColor(hue));
         return;
     }
     if (auto scale9 = typeinfo_cast<cocos2d::extension::CCScale9Sprite*>(node)) {
@@ -160,17 +187,42 @@ class $modify(HueLabel, CCLabelBMFont) {
             data = HueData::create(getRandomHueShift());
             this->setUserObject("taste-the-rainbow-hue"_spr, data);
         }
-        this->setCascadeColorEnabled(false);
-        auto col = hueToBrightColor(data->hue);
-        this->setColor(col);
-        if (auto children = this->getChildren()) {
-            for (auto child : CCArrayExt<CCNode>(children)) {
-                child->setUserObject("taste-the-rainbow-done"_spr, CCBool::create(true));
-                if (auto rgba = typeinfo_cast<CCRGBAProtocol*>(child)) {
-                    rgba->setColor(col);
-                }
-            }
+        colorizeBMFont(this, data->hue);
+    }
+    void setString(const char* newString) {
+        CCLabelBMFont::setString(newString);
+        if (PlayLayer::get() || LevelEditorLayer::get()) return;
+        auto data = typeinfo_cast<HueData*>(this->getUserObject("taste-the-rainbow-hue"_spr));
+        if (!data) {
+            data = HueData::create(getRandomHueShift());
+            this->setUserObject("taste-the-rainbow-hue"_spr, data);
         }
+        colorizeBMFont(this, data->hue);
+    }
+};
+class $modify(HueTTF, CCLabelTTF) {
+    bool initWithString(const char* string, const char* fontName, float fontSize, const CCSize& dimensions, CCTextAlignment hAlignment, CCVerticalTextAlignment vAlignment) {
+        if (!CCLabelTTF::initWithString(string, fontName, fontSize, dimensions, hAlignment, vAlignment)) {
+            return false;
+        }
+        if (!PlayLayer::get() && !LevelEditorLayer::get()) {
+            auto data = HueData::create(getRandomHueShift());
+            this->setUserObject("taste-the-rainbow-hue"_spr, data);
+            this->setCascadeColorEnabled(false);
+            this->setColor(hueToBrightColor(data->hue));
+        }
+        return true;
+    }
+    void setString(const char* label) {
+        CCLabelTTF::setString(label);
+        if (PlayLayer::get() || LevelEditorLayer::get()) return;
+        auto data = typeinfo_cast<HueData*>(this->getUserObject("taste-the-rainbow-hue"_spr));
+        if (!data) {
+            data = HueData::create(getRandomHueShift());
+            this->setUserObject("taste-the-rainbow-hue"_spr, data);
+        }
+        this->setCascadeColorEnabled(false);
+        this->setColor(hueToBrightColor(data->hue));
     }
 };
 class $modify(HueButton, CCMenuItemSpriteExtra) {
