@@ -5,6 +5,7 @@
 #include <Geode/modify/CCLabelTTF.hpp>
 #include <Geode/modify/CCLayerColor.hpp>
 #include <Geode/modify/CCLayerGradient.hpp>
+#include <Geode/modify/CCScale9Sprite.hpp>
 #include <random>
 using namespace geode::prelude;
 static float getHueForNode(void* ptr) {
@@ -100,20 +101,40 @@ static bool isGameplayObject(CCNode* node) {
     }
     return false;
 }
+static void styleBMFont(CCLabelBMFont* label) {
+    if (!label) return;
+    label->setCascadeColorEnabled(false);
+    std::string fnt = label->getFntFile() ? label->getFntFile() : "";
+    bool isGold = fnt.find("goldFont") != std::string::npos;
+    ccColor3B col = isGold ? randomBrightColor(reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(label) ^ 0x5555)) : randomBrightColor(label);
+    label->CCLabelBMFont::setColor(col);
+    if (auto children = label->getChildren()) {
+        for (auto child : CCArrayExt<CCNode>(children)) {
+            if (auto sprite = typeinfo_cast<CCSprite*>(child)) {
+                sprite->setColor(col);
+            }
+        }
+    }
+}
 static void recolorNode(CCNode* node) {
     if (!node || isGameplayObject(node)) return;
     if (auto* label = typeinfo_cast<CCLabelBMFont*>(node)) {
-        label->setCascadeColorEnabled(false);
-        label->setColor(randomBrightColor(label));
+        styleBMFont(label);
         return;
     }
     if (auto* ttf = typeinfo_cast<CCLabelTTF*>(node)) {
         ttf->setCascadeColorEnabled(false);
-        ttf->setColor(randomBrightColor(ttf));
+        ttf->CCLabelTTF::setColor(randomBrightColor(ttf));
         return;
     }
     if (auto* scale9 = typeinfo_cast<cocos2d::extension::CCScale9Sprite*>(node)) {
-        scale9->setColor(randomBrightColor(scale9));
+        scale9->CCScale9Sprite::setColor(randomBrightColor(scale9));
+        return;
+    }
+    if (auto* layerColor = typeinfo_cast<CCLayerColor*>(node)) {
+        if (!typeinfo_cast<CCLayerGradient*>(layerColor)) {
+            layerColor->CCLayerColor::setColor(randomBrightColor(layerColor));
+        }
         return;
     }
     if (auto* sprite = typeinfo_cast<CCSprite*>(node)) {
@@ -131,14 +152,11 @@ class $modify(HueNode, CCNode) {
 class $modify(HueLabel, CCLabelBMFont) {
     void setString(char const* text) {
         CCLabelBMFont::setString(text);
-        if (!isGameplayObject(this)) {
-            this->setCascadeColorEnabled(false);
-            this->setColor(randomBrightColor(this));
-        }
+        if (!isGameplayObject(this)) styleBMFont(this);
     }
     void setColor(ccColor3B const& color) {
         if (!isGameplayObject(this)) {
-            CCLabelBMFont::setColor(randomBrightColor(this));
+            styleBMFont(this);
             return;
         }
         CCLabelBMFont::setColor(color);
@@ -149,15 +167,25 @@ class $modify(HueTTF, CCLabelTTF) {
         CCLabelTTF::setString(text);
         if (!isGameplayObject(this)) {
             this->setCascadeColorEnabled(false);
-            this->setColor(randomBrightColor(this));
+            this->CCLabelTTF::setColor(randomBrightColor(this));
         }
     }
     void setColor(ccColor3B const& color) {
         if (!isGameplayObject(this)) {
+            this->setCascadeColorEnabled(false);
             CCLabelTTF::setColor(randomBrightColor(this));
             return;
         }
         CCLabelTTF::setColor(color);
+    }
+};
+class $modify(HueScale9, cocos2d::extension::CCScale9Sprite) {
+    void setColor(ccColor3B const& color) {
+        if (!isGameplayObject(this)) {
+            CCScale9Sprite::setColor(randomBrightColor(this));
+            return;
+        }
+        CCScale9Sprite::setColor(color);
     }
 };
 class $modify(HueLayerColor, CCLayerColor) {
