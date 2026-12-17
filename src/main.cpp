@@ -134,18 +134,9 @@ static void recolorNode(CCNode* node) {
     else if (auto* sprite = typeinfo_cast<CCSprite*>(node)) {
         if (!sprite->getBatchNode() && !typeinfo_cast<CCLabelBMFont*>(sprite->getParent())) {
             sprite->setShaderProgram(getHueShader());
-        } else if (sprite->getBatchNode() && !typeinfo_cast<CCLabelBMFont*>(sprite->getParent())) {
-            auto* parent = sprite->getParent();
-            bool inScale9 = false;
-            for (auto* p = parent; p != nullptr; p = p->getParent()) {
-                if (typeinfo_cast<cocos2d::extension::CCScale9Sprite*>(p)) {
-                    inScale9 = true;
-                    break;
-                }
-            }
-            if (!inScale9) {
-                sprite->setColor(randomBrightColor(parent ? static_cast<void*>(parent) : static_cast<void*>(sprite)));
-            }
+        } else if (sprite->getBatchNode()) {
+            void* key = sprite->getParent() ? static_cast<void*>(sprite->getParent()) : static_cast<void*>(sprite);
+            sprite->setColor(randomBrightColor(key));
         }
     }
 }
@@ -208,6 +199,14 @@ class $modify(HueGradient, CCLayerGradient) {
     }
 };
 class $modify(HueSprite, CCSprite) {
+    void setColor(ccColor3B const& color) {
+        if (!isGameplayObject(this) && this->getBatchNode()) {
+            void* key = this->getParent() ? static_cast<void*>(this->getParent()) : static_cast<void*>(this);
+            CCSprite::setColor(randomBrightColor(key));
+            return;
+        }
+        CCSprite::setColor(color);
+    }
     void draw() {
         auto* shader = getHueShader();
         if (m_pShaderProgram == shader) {
