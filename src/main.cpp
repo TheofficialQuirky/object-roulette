@@ -6,34 +6,35 @@
 #include <Geode/modify/CCLayerColor.hpp>
 #include <Geode/modify/CCLayerGradient.hpp>
 #include <Geode/modify/CCScale9Sprite.hpp>
+#include <random>
 using namespace geode::prelude;
-static float hashPtr(void* ptr) {
-    static uintptr_t salt = reinterpret_cast<uintptr_t>(&salt) ^ std::random_device{}();
-    auto x = reinterpret_cast<uintptr_t>(ptr) ^ salt;
-    x ^= x >> 16;
-    x *= 0x45d9f3b;
-    x ^= x >> 16;
-    return (x & 0xFFFF) / 65535.0f;
+static float getHueForNode(void* ptr) {
+    static const size_t seed = std::random_device{}();
+    size_t h = std::hash<void*>{}(ptr) ^ (seed + 0x9e3779b9 + (seed << 6) + (seed >> 2));
+    return static_cast<float>(h % 10000) / 10000.0f;
 }
-static ccColor3B getRandomColor(void* ptr) {
-    float h = hashPtr(ptr) * 6.0f;
-    int i = static_cast<int>(h);
-    float f = h - i;
-    GLubyte q = static_cast<GLubyte>((1.0f - f) * 255);
-    GLubyte t = static_cast<GLubyte>(f * 255);
-    switch (i % 6) {
-        case 0: return {255, t, 0};
-        case 1: return {q, 255, 0};
-        case 2: return {0, 255, t};
-        case 3: return {0, q, 255};
-        case 4: return {t, 0, 255};
-        default: return {255, 0, q};
-    }
+static ccColor3B randomBrightColor(void* ptr) {
+    float h = getHueForNode(ptr) * 360.0f;
+    float x = 1.0f - std::abs(std::fmod(h / 60.0f, 2.0f) - 1.0f);
+    float r = 0, g = 0, b = 0;
+    if (h < 60)       { r = 1; g = x; }
+    else if (h < 120) { r = x; g = 1; }
+    else if (h < 180) { g = 1; b = x; }
+    else if (h < 240) { g = x; b = 1; }
+    else if (h < 300) { r = x; b = 1; }
+    else              { r = 1; b = x; }
+    return {
+        static_cast<GLubyte>(r * 255),
+        static_cast<GLubyte>(g * 255),
+        static_cast<GLubyte>(b * 255)
+    };
 }
 static CCGLProgram* getHueShader() {
-    static CCGLProgram* prog = nullptr;
-    if (prog) return prog;
-    const char* vert = R"(
+    static constexpr auto SHADER_KEY = "geode_hue_shift_shader";
+    if (auto* cached = CCShaderCache::sharedShaderCache()->programForKey(SHADER_KEY)) {
+        return cached;
+    }
+    static const char* vert = R"(
         attribute vec4 a_position;
         attribute vec2 a_texCoord;
         attribute vec4 a_color;
@@ -45,138 +46,173 @@ static CCGLProgram* getHueShader() {
             v_texCoord = a_texCoord;
         }
     )";
-    const char* frag = R"(
+    static const char* frag = R"(
+        #ifdef GL_ES
+        precision mediump float;
+        #endif
         varying vec4 v_fragmentColor;
         varying vec2 v_texCoord;
         uniform sampler2D CC_Texture0;
-        uniform float u_hue;
-        vec3 shiftHue(vec3 col, float angle) {
-            const vec3 k = vec3(0.57735);
-            float c = cos(angle);
-            return col * c + cross(k, col) * sin(angle) + k * dot(k, col) * (1.0 - c);
+        uniform float u_hueShift;
+        vec3 rgb2hsv(vec3 c) {
+            vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+            vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+            vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+            float d = q.x - min(q.w, q.y);
+            return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + 1e-10)), d / (q.x + 1e-10), q.x);
+        }
+        vec3 hsv2rgb(vec3 c) {
+            vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+            vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+            return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
         }
         void main() {
             vec4 tex = texture2D(CC_Texture0, v_texCoord) * v_fragmentColor;
-            if (tex.a < 0.01) discard;
-            // Unpremultiply, shift, repremultiply
-            vec3 rgb = shiftHue(tex.rgb / tex.a, u_hue);
-            gl_FragColor = vec4(rgb * tex.a, tex.a);
+            if (tex.a <= 0.001) {
+                gl_FragColor = vec4(0.0);
+                return;
+            }
+            vec3 unpremult = tex.rgb / tex.a;
+            vec3 hsv = rgb2hsv(unpremult);
+            hsv.x = fract(hsv.x + u_hueShift);
+            gl_FragColor = vec4(hsv2rgb(hsv) * tex.a, tex.a);
         }
     )";
-    prog = new CCGLProgram();
-    prog->initWithVertexShaderByteArray(vert, frag);
-    prog->addAttribute(kCCAttributeNamePosition, kCCVertexAttrib_Position);
-    prog->addAttribute(kCCAttributeNameColor, kCCVertexAttrib_Color);
-    prog->addAttribute(kCCAttributeNameTexCoord, kCCVertexAttrib_TexCoords);
-    prog->link();
-    prog->updateUniforms();
-    return prog;
+    auto* program = new CCGLProgram();
+    program->initWithVertexShaderByteArray(vert, frag);
+    program->addAttribute(kCCAttributeNamePosition, kCCVertexAttrib_Position);
+    program->addAttribute(kCCAttributeNameColor, kCCVertexAttrib_Color);
+    program->addAttribute(kCCAttributeNameTexCoord, kCCVertexAttrib_TexCoords);
+    program->link();
+    program->updateUniforms();
+
+    CCShaderCache::sharedShaderCache()->addProgram(program, SHADER_KEY);
+    program->release();
+    return program;
 }
-static bool shouldSkip(CCNode* node) {
-    if (!node) return true;
+static bool isGameplayObject(CCNode* node) {
     if (!PlayLayer::get() && !LevelEditorLayer::get()) return false;
-    for (auto* p = node; p; p = p->getParent()) {
-        if (typeinfo_cast<FLAlertLayer*>(p) ||
-            typeinfo_cast<PauseLayer*>(p) ||
-            typeinfo_cast<EditorPauseLayer*>(p) ||
-            typeinfo_cast<EditorUI*>(p)) {
+    for (auto* curr = node; curr != nullptr; curr = curr->getParent()) {
+        if (typeinfo_cast<FLAlertLayer*>(curr) ||
+            typeinfo_cast<PauseLayer*>(curr) ||
+            typeinfo_cast<EditorPauseLayer*>(curr) ||
+            typeinfo_cast<EditorUI*>(curr)) {
             return false;
         }
-        if (typeinfo_cast<GJBaseGameLayer*>(p)) return true;
+        if (typeinfo_cast<GJBaseGameLayer*>(curr)) {
+            return true;
+        }
     }
     return false;
 }
-static void applyRandomTint(CCNode* node) {
-    if (shouldSkip(node)) return;
-    if (auto* lbl = typeinfo_cast<CCLabelBMFont*>(node)) {
-        lbl->setCascadeColorEnabled(false);
-        auto* fnt = lbl->getFntFile();
-        auto col = getRandomColor((fnt && std::strstr(fnt, "goldFont"))
-            ? reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(lbl) + 1)
-            : lbl);
-        lbl->CCLabelBMFont::setColor(col);
-        for (auto* child : CCArrayExt<CCSprite*>(lbl->getChildren())) {
-            if (child) child->setColor(col);
-        }
-    }
-    else if (auto* ttf = typeinfo_cast<CCLabelTTF*>(node)) {
-        ttf->setCascadeColorEnabled(false);
-        ttf->CCLabelTTF::setColor(getRandomColor(ttf));
-    }
-    else if (auto* s9 = typeinfo_cast<CCScale9Sprite*>(node)) {
-        s9->CCScale9Sprite::setColor(getRandomColor(s9));
-    }
-    else if (auto* lc = typeinfo_cast<CCLayerColor*>(node)) {
-        if (!typeinfo_cast<CCLayerGradient*>(lc)) {
-            lc->CCLayerColor::setColor(getRandomColor(lc));
-        }
-    }
-    else if (auto* spr = typeinfo_cast<CCSprite*>(node)) {
-        if (!spr->getBatchNode() && !typeinfo_cast<CCLabelBMFont*>(spr->getParent())) {
-            spr->setShaderProgram(getHueShader());
+static void styleBMFont(CCLabelBMFont* label) {
+    if (!label) return;
+    label->setCascadeColorEnabled(false);
+    ccColor3B col = randomBrightColor(label);
+    label->CCLabelBMFont::setColor(col);
+    for (auto* child : CCArrayExt<CCNode>(label->getChildren())) {
+        if (auto* sprite = typeinfo_cast<CCSprite*>(child)) {
+            sprite->setColor(col);
         }
     }
 }
-class $modify(MyNode, CCNode) {
-    void onEnter() {
-        CCNode::onEnter();
-        applyRandomTint(this);
+static void recolorNode(CCNode* node) {
+    if (!node || isGameplayObject(node)) return;
+    if (auto* label = typeinfo_cast<CCLabelBMFont*>(node)) {
+        styleBMFont(label);
     }
-};
-class $modify(MyBMFont, CCLabelBMFont) {
-    void setString(char const* text) {
-        CCLabelBMFont::setString(text);
-        applyRandomTint(this);
+    else if (auto* ttf = typeinfo_cast<CCLabelTTF*>(node)) {
+        ttf->setCascadeColorEnabled(false);
+        ttf->CCLabelTTF::setColor(randomBrightColor(ttf));
     }
-    void setColor(ccColor3B const& col) {
-        if (!shouldSkip(this)) applyRandomTint(this);
-        else CCLabelBMFont::setColor(col);
+    else if (auto* scale9 = typeinfo_cast<cocos2d::extension::CCScale9Sprite*>(node)) {
+        scale9->CCScale9Sprite::setColor(randomBrightColor(scale9));
     }
-};
-class $modify(MyTTF, CCLabelTTF) {
-    void setString(char const* text) {
-        CCLabelTTF::setString(text);
-        applyRandomTint(this);
-    }
-    void setColor(ccColor3B const& col) {
-        if (!shouldSkip(this)) applyRandomTint(this);
-        else CCLabelTTF::setColor(col);
-    }
-};
-class $modify(MyScale9, CCScale9Sprite) {
-    void setColor(ccColor3B const& col) {
-        if (!shouldSkip(this)) applyRandomTint(this);
-        else CCScale9Sprite::setColor(col);
-    }
-};
-class $modify(MyLayerColor, CCLayerColor) {
-    void setColor(ccColor3B const& col) {
-        if (!shouldSkip(this) && !typeinfo_cast<CCLayerGradient*>(this)) {
-            applyRandomTint(this);
-        } else {
-            CCLayerColor::setColor(col);
+    else if (auto* layerColor = typeinfo_cast<CCLayerColor*>(node)) {
+        // CCLayerGradient inherits from CCLayerColor and is handled in its own hook
+        if (!typeinfo_cast<CCLayerGradient*>(layerColor)) {
+            layerColor->CCLayerColor::setColor(randomBrightColor(layerColor));
         }
     }
+    else if (auto* sprite = typeinfo_cast<CCSprite*>(node)) {
+        // Batched sprites share a single texture atlas shader, so only apply to standalone sprites
+        if (!sprite->getBatchNode() && !typeinfo_cast<CCLabelBMFont*>(sprite->getParent())) {
+            sprite->setShaderProgram(getHueShader());
+        }
+    }
+}
+class $modify(HueNode, CCNode) {
+    void onEnter() {
+        CCNode::onEnter();
+        recolorNode(this);
+    }
 };
-class $modify(MyGradient, CCLayerGradient) {
+class $modify(HueLabel, CCLabelBMFont) {
+    void setString(char const* text) {
+        CCLabelBMFont::setString(text);
+        if (!isGameplayObject(this)) styleBMFont(this);
+    }
+    void setColor(ccColor3B const& color) {
+        if (!isGameplayObject(this)) {
+            styleBMFont(this);
+            return;
+        }
+        CCLabelBMFont::setColor(color);
+    }
+};
+class $modify(HueTTF, CCLabelTTF) {
+    void setString(char const* text) {
+        CCLabelTTF::setString(text);
+        if (!isGameplayObject(this)) {
+            this->setCascadeColorEnabled(false);
+            this->CCLabelTTF::setColor(randomBrightColor(this));
+        }
+    }
+    void setColor(ccColor3B const& color) {
+        if (!isGameplayObject(this)) {
+            this->setCascadeColorEnabled(false);
+            CCLabelTTF::setColor(randomBrightColor(this));
+            return;
+        }
+        CCLabelTTF::setColor(color);
+    }
+};
+class $modify(HueScale9, cocos2d::extension::CCScale9Sprite) {
+    void setColor(ccColor3B const& color) {
+        if (!isGameplayObject(this)) {
+            CCScale9Sprite::setColor(randomBrightColor(this));
+            return;
+        }
+        CCScale9Sprite::setColor(color);
+    }
+};
+class $modify(HueLayerColor, CCLayerColor) {
+    void setColor(ccColor3B const& color) {
+        if (!isGameplayObject(this) && !typeinfo_cast<CCLayerGradient*>(this)) {
+            CCLayerColor::setColor(randomBrightColor(this));
+            return;
+        }
+        CCLayerColor::setColor(color);
+    }
+};
+class $modify(HueGradient, CCLayerGradient) {
     bool initWithColor(ccColor4B const& start, ccColor4B const& end, CCPoint const& v) {
         if (!CCLayerGradient::initWithColor(start, end, v)) return false;
-        if (!shouldSkip(this)) {
-            setStartColor(getRandomColor(this));
-            setEndColor(getRandomColor(&m_endColor));
+
+        if (!isGameplayObject(this)) {
+            this->setStartColor(randomBrightColor(this));
+            this->setEndColor(randomBrightColor(&this->m_endColor));
         }
         return true;
     }
 };
-class $modify(MySprite, CCSprite) {
+class $modify(HueSprite, CCSprite) {
     void draw() {
         auto* shader = getHueShader();
-        if (getShaderProgram() == shader) {
-            // Note: In Cocos2d-x, uniforms set before CCSprite::draw() only stick
-            // if setUniformsForBuiltins() doesn't clobber state, or via a custom uniform callback
-            shader->use();
-            static GLint uHue = glGetUniformLocation(shader->getProgram(), "u_hue");
-            glUniform1f(uHue, hashPtr(this) * 6.2831853f);
+        if (m_pShaderProgram == shader) {
+            ccGLUseProgram(shader->getProgram());
+            static GLint loc = glGetUniformLocation(shader->getProgram(), "u_hueShift");
+            glUniform1f(loc, getHueForNode(this));
         }
         CCSprite::draw();
     }
