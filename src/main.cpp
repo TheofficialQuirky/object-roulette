@@ -1,9 +1,8 @@
 #include <Geode/Geode.hpp>
-#include <Geode/modify/CCMenuItemSpriteExtra.hpp>
-#include <Geode/modify/CCScale9Sprite.hpp>
-#include <Geode/modify/CCLayerGradient.hpp>
+#include <Geode/modify/CCNode.hpp>
 #include <Geode/modify/CCSprite.hpp>
-#include <Geode/modify/MenuLayer.hpp>
+#include <Geode/modify/CCLayerGradient.hpp>
+#include <Geode/modify/CCMenuItemSpriteExtra.hpp>
 #include <random>
 using namespace geode::prelude;
 class HueData : public CCObject {
@@ -97,46 +96,53 @@ CCGLProgram* getSharedHueShader() {
     }
     return program;
 }
-void tagHueRecursive(CCNode* node, float hue) {
+void applyMenuHue(CCNode* node, bool buttonsOnly = false) {
     if (!node) return;
+    if (typeinfo_cast<GameObject*>(node)) return;
+    if (node->getUserObject("taste-the-rainbow-done"_spr)) return;
+    node->setUserObject("taste-the-rainbow-done"_spr, CCBool::create(true));
     if (auto sprite = typeinfo_cast<CCSprite*>(node)) {
-        if (!sprite->getBatchNode()) {
-            sprite->setUserObject("taste-the-rainbow-hue"_spr, HueData::create(hue));
+        if (!sprite->getBatchNode() && !typeinfo_cast<CCSpriteBatchNode*>(sprite->getParent())) {
+            sprite->setUserObject("taste-the-rainbow-hue"_spr, HueData::create(getRandomHueShift()));
             sprite->setShaderProgram(getSharedHueShader());
+        } else {
+            sprite->setColor(getRandomBrightColor());
+        }
+    } else if (!buttonsOnly) {
+        if (auto label = typeinfo_cast<CCLabelBMFont*>(node)) {
+            label->setColor(getRandomBrightColor());
+        } else if (auto scale9 = typeinfo_cast<cocos2d::extension::CCScale9Sprite*>(node)) {
+            scale9->setColor(getRandomBrightColor());
+        } else if (auto layerColor = typeinfo_cast<CCLayerColor*>(node)) {
+            if (!typeinfo_cast<CCLayerGradient*>(layerColor)) {
+                layerColor->setColor(getRandomBrightColor());
+            }
         }
     }
     if (auto children = node->getChildren()) {
         for (auto child : CCArrayExt<CCNode>(children)) {
-            tagHueRecursive(child, hue);
+            applyMenuHue(child, buttonsOnly);
         }
     }
 }
+class $modify(HueButton, CCMenuItemSpriteExtra) {
+    bool init(CCNode* normalSprite, CCNode* selectedSprite, CCObject* target, SEL_MenuHandler selector) {
+        if (!CCMenuItemSpriteExtra::init(normalSprite, selectedSprite, target, selector)) {
+            return false;
+        }
+        applyMenuHue(this, true);
+        return true;
+    }
+};
+class $modify(HueNode, CCNode) {
+    void addChild(CCNode* child, int zOrder, int tag) {
+        CCNode::addChild(child, zOrder, tag);
+        if (!PlayLayer::get() && !LevelEditorLayer::get()) {
+            applyMenuHue(child, false);
+        }
+    }
+};
 class $modify(HueSprite, CCSprite) {
-    bool initWithFile(const char* pszFilename) {
-        if (!CCSprite::initWithFile(pszFilename)) {
-            return false;
-        }
-        if (pszFilename) {
-            std::string name(pszFilename);
-            if (name.find("GJ_gradientBG") != std::string::npos) {
-                tagHueRecursive(this, getRandomHueShift());
-            }
-        }
-        return true;
-    }
-    bool initWithSpriteFrameName(const char* pszSpriteFrameName) {
-        if (!CCSprite::initWithSpriteFrameName(pszSpriteFrameName)) {
-            return false;
-        }
-        if (pszSpriteFrameName) {
-            std::string name(pszSpriteFrameName);
-            if (name.find("GJ_logo") != std::string::npos ||
-                name.find("GJ_sideArt") != std::string::npos) {
-                tagHueRecursive(this, getRandomHueShift());
-            }
-        }
-        return true;
-    }
     void draw() {
         if (auto data = typeinfo_cast<HueData*>(this->getUserObject("taste-the-rainbow-hue"_spr))) {
             auto shader = getSharedHueShader();
@@ -148,24 +154,6 @@ class $modify(HueSprite, CCSprite) {
         CCSprite::draw();
     }
 };
-class $modify(HueButton, CCMenuItemSpriteExtra) {
-    bool init(CCNode* normalSprite, CCNode* selectedSprite, CCObject* target, SEL_MenuHandler selector) {
-        if (!CCMenuItemSpriteExtra::init(normalSprite, selectedSprite, target, selector)) {
-            return false;
-        }
-        tagHueRecursive(this, getRandomHueShift());
-        return true;
-    }
-};
-class $modify(HueScale9, cocos2d::extension::CCScale9Sprite) {
-    bool initWithBatchNode(CCSpriteBatchNode* batchnode, CCRect rect, bool rotated, CCRect capInsets) {
-        if (!CCScale9Sprite::initWithBatchNode(batchnode, rect, rotated, capInsets)) {
-            return false;
-        }
-        this->setColor(getRandomBrightColor());
-        return true;
-    }
-};
 class $modify(HueGradient, CCLayerGradient) {
     bool initWithColor(const ccColor4B& start, const ccColor4B& end, const CCPoint& v) {
         if (!CCLayerGradient::initWithColor(start, end, v)) {
@@ -174,24 +162,6 @@ class $modify(HueGradient, CCLayerGradient) {
         if (!PlayLayer::get() && !LevelEditorLayer::get()) {
             this->setStartColor(getRandomBrightColor());
             this->setEndColor(getRandomBrightColor());
-        }
-        return true;
-    }
-};
-class $modify(HueMenuLayer, MenuLayer) {
-    bool init() {
-        if (!MenuLayer::init()) {
-            return false;
-        }
-        if (auto logo = this->getChildByIDRecursive("main-title")) {
-            tagHueRecursive(logo, getRandomHueShift());
-        }
-        if (auto bg = this->getChildByIDRecursive("main-menu-bg")) {
-            if (auto children = bg->getChildren()) {
-                for (auto child : CCArrayExt<CCNode>(children)) {
-                    tagHueRecursive(child, getRandomHueShift());
-                }
-            }
         }
         return true;
     }
