@@ -60,8 +60,10 @@ class $modify(HueMenuLayer, MenuLayer) {
             return false;
         }
         if (auto bg = this->getChildByIDRecursive("main-menu-bg")) {
-            bg->setCascadeColorEnabled(true);
-            for (auto* child : CCArrayExt<CCNode*>(bg->getChildren())) {
+            if (auto bgRGBA = typeinfo_cast<CCNodeRGBA*>(bg)) {
+                bgRGBA->setCascadeColorEnabled(true);
+            }
+            for (auto child : CCArrayExt<CCNode>(bg->getChildren())) {
                 if (auto rgba = typeinfo_cast<CCRGBAProtocol*>(child)) {
                     rgba->setColor(getRandomHueColor());
                 }
