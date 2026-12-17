@@ -2,14 +2,18 @@
 #include <Geode/modify/CCMenuItemSpriteExtra.hpp>
 #include <Geode/modify/CCScale9Sprite.hpp>
 #include <Geode/modify/CCLayerGradient.hpp>
+#include <Geode/modify/CCSprite.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <random>
 using namespace geode::prelude;
-ccColor3B getRandomHueColor() {
+float getRandomHueShift() {
     static std::random_device rd;
     static std::mt19937 gen(rd());
-    static std::uniform_real_distribution<float> dis(0.0f, 360.0f);
-    float h = dis(gen);
+    static std::uniform_real_distribution<float> dis(0.0f, 1.0f);
+    return dis(gen);
+}
+ccColor3B getRandomBrightColor() {
+    float h = getRandomHueShift() * 360.0f;
     float c = 1.0f;
     float x = c * (1.0f - std::abs(std::fmod(h / 60.0f, 2.0f) - 1.0f));
     float r = 0, g = 0, b = 0;
@@ -25,13 +29,109 @@ ccColor3B getRandomHueColor() {
         static_cast<GLubyte>(b * 255)
     };
 }
+CCGLProgram* createHueShader(float hueShift) {
+    static const char* vertShader = R"(
+        attribute vec4 a_position;
+        attribute vec2 a_texCoord;
+        attribute vec4 a_color;
+        #ifdef GL_ES
+        varying lowp vec4 v_fragmentColor;
+        varying mediump vec2 v_texCoord;
+        #else
+        varying vec4 v_fragmentColor;
+        varying vec2 v_texCoord;
+        #endif
+        void main() {
+            gl_Position = CC_MVPMatrix * a_position;
+            v_fragmentColor = a_color;
+            v_texCoord = a_texCoord;
+        }
+    )";
+    static const char* fragShader = R"(
+        #ifdef GL_ES
+        precision mediump float;
+        #endif
+        varying vec4 v_fragmentColor;
+        varying vec2 v_texCoord;
+        uniform sampler2D CC_Texture0;
+        uniform float u_hueShift;
+        vec3 rgb2hsv(vec3 c) {
+            vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+            vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+            vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+            float d = q.x - min(q.w, q.y);
+            float e = 1.0e-10;
+            return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+        }
+        vec3 hsv2rgb(vec3 c) {
+            vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+            vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+            return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+        }
+        void main() {
+            vec4 texColor = texture2D(CC_Texture0, v_texCoord) * v_fragmentColor;
+            vec3 hsv = rgb2hsv(texColor.rgb);
+            hsv.x = fract(hsv.x + u_hueShift);
+            gl_FragColor = vec4(hsv2rgb(hsv), texColor.a);
+        }
+    )";
+    auto program = new CCGLProgram();
+    program->initWithVertexShaderByteArray(vertShader, fragShader);
+    program->addAttribute(kCCAttributeNamePosition, kCCVertexAttrib_Position);
+    program->addAttribute(kCCAttributeNameColor, kCCVertexAttrib_Color);
+    program->addAttribute(kCCAttributeNameTexCoord, kCCVertexAttrib_TexCoord);
+    program->link();
+    program->updateUniforms();
+    program->use();
+    GLint loc = glGetUniformLocation(program->getProgram(), "u_hueShift");
+    program->setUniformLocationWith1f(loc, hueShift);
+    program->autorelease();
+    return program;
+}
+void applyHueRecursive(CCNode* node, CCGLProgram* shader) {
+    if (!node) return;
+    if (auto sprite = typeinfo_cast<CCSprite*>(node)) {
+        sprite->setShaderProgram(shader);
+    }
+    for (auto child : CCArrayExt<CCNode>(node->getChildren())) {
+        applyHueRecursive(child, shader);
+    }
+}
+class $modify(HueSprite, CCSprite) {
+    bool initWithFile(const char* pszFilename) {
+        if (!CCSprite::initWithFile(pszFilename)) {
+            return false;
+        }
+        if (pszFilename) {
+            std::string name(pszFilename);
+            if (name.find("GJ_gradientBG") != std::string::npos ||
+                name.find("game_bg_") != std::string::npos ||
+                name.find("groundSquare_") != std::string::npos) {
+                this->setShaderProgram(createHueShader(getRandomHueShift()));
+            }
+        }
+        return true;
+    }
+    bool initWithSpriteFrameName(const char* pszSpriteFrameName) {
+        if (!CCSprite::initWithSpriteFrameName(pszSpriteFrameName)) {
+            return false;
+        }
+        if (pszSpriteFrameName) {
+            std::string name(pszSpriteFrameName);
+            if (name.find("GJ_logo") != std::string::npos ||
+                name.find("GJ_sideArt") != std::string::npos) {
+                this->setShaderProgram(createHueShader(getRandomHueShift()));
+            }
+        }
+        return true;
+    }
+};
 class $modify(HueButton, CCMenuItemSpriteExtra) {
     bool init(CCNode* normalSprite, CCNode* selectedSprite, CCObject* target, SEL_MenuHandler selector) {
         if (!CCMenuItemSpriteExtra::init(normalSprite, selectedSprite, target, selector)) {
             return false;
         }
-        this->setCascadeColorEnabled(true);
-        this->setColor(getRandomHueColor());
+        applyHueRecursive(this, createHueShader(getRandomHueShift()));
         return true;
     }
 };
@@ -40,7 +140,7 @@ class $modify(HueScale9, cocos2d::extension::CCScale9Sprite) {
         if (!CCScale9Sprite::initWithBatchNode(batchnode, rect, rotated, capInsets)) {
             return false;
         }
-        this->setColor(getRandomHueColor());
+        this->setColor(getRandomBrightColor());
         return true;
     }
 };
@@ -49,8 +149,8 @@ class $modify(HueGradient, CCLayerGradient) {
         if (!CCLayerGradient::initWithColor(start, end, v)) {
             return false;
         }
-        this->setStartColor(getRandomHueColor());
-        this->setEndColor(getRandomHueColor());
+        this->setStartColor(getRandomBrightColor());
+        this->setEndColor(getRandomBrightColor());
         return true;
     }
 };
@@ -59,14 +159,12 @@ class $modify(HueMenuLayer, MenuLayer) {
         if (!MenuLayer::init()) {
             return false;
         }
+        if (auto logo = this->getChildByIDRecursive("main-title")) {
+            applyHueRecursive(logo, createHueShader(getRandomHueShift()));
+        }
         if (auto bg = this->getChildByIDRecursive("main-menu-bg")) {
-            if (auto bgRGBA = typeinfo_cast<CCNodeRGBA*>(bg)) {
-                bgRGBA->setCascadeColorEnabled(true);
-            }
             for (auto child : CCArrayExt<CCNode>(bg->getChildren())) {
-                if (auto rgba = typeinfo_cast<CCRGBAProtocol*>(child)) {
-                    rgba->setColor(getRandomHueColor());
-                }
+                applyHueRecursive(child, createHueShader(getRandomHueShift()));
             }
         }
         return true;
