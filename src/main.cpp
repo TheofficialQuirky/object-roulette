@@ -118,9 +118,7 @@ class $modify(HueSprite, CCSprite) {
         }
         if (pszFilename) {
             std::string name(pszFilename);
-            if (name.find("GJ_gradientBG") != std::string::npos ||
-                name.find("game_bg_") != std::string::npos ||
-                name.find("groundSquare_") != std::string::npos) {
+            if (name.find("GJ_gradientBG") != std::string::npos) {
                 tagHueRecursive(this, getRandomHueShift());
             }
         }
@@ -173,8 +171,10 @@ class $modify(HueGradient, CCLayerGradient) {
         if (!CCLayerGradient::initWithColor(start, end, v)) {
             return false;
         }
-        this->setStartColor(getRandomBrightColor());
-        this->setEndColor(getRandomBrightColor());
+        if (!PlayLayer::get() && !LevelEditorLayer::get()) {
+            this->setStartColor(getRandomBrightColor());
+            this->setEndColor(getRandomBrightColor());
+        }
         return true;
     }
 };
