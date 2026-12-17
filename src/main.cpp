@@ -111,28 +111,13 @@ void markDoneRecursive(CCNode* node) {
 void colorizeBMFont(CCLabelBMFont* label, float hue) {
     if (!label) return;
     label->setCascadeColorEnabled(false);
-    std::string fnt = label->getFntFile() ? label->getFntFile() : "";
-    bool isGold = fnt.find("goldFont") != std::string::npos;
-    if (isGold) {
-        label->setShaderProgram(getSharedHueShader());
-        if (auto children = label->getChildren()) {
-            for (auto child : CCArrayExt<CCNode>(children)) {
-                child->setUserObject("taste-the-rainbow-done"_spr, CCBool::create(true));
-                if (auto sprite = typeinfo_cast<CCSprite*>(child)) {
-                    sprite->setUserObject("taste-the-rainbow-hue"_spr, HueData::create(hue));
-                    sprite->setShaderProgram(getSharedHueShader());
-                }
-            }
-        }
-    } else {
-        ccColor3B col = hueToBrightColor(hue);
-        label->setColor(col);
-        if (auto children = label->getChildren()) {
-            for (auto child : CCArrayExt<CCNode>(children)) {
-                child->setUserObject("taste-the-rainbow-done"_spr, CCBool::create(true));
-                if (auto sprite = typeinfo_cast<CCSprite*>(child)) {
-                    sprite->setColor(col);
-                }
+    ccColor3B col = hueToBrightColor(hue);
+    label->setColor(col);
+    if (auto children = label->getChildren()) {
+        for (auto child : CCArrayExt<CCNode>(children)) {
+            child->setUserObject("taste-the-rainbow-done"_spr, CCBool::create(true));
+            if (auto sprite = typeinfo_cast<CCSprite*>(child)) {
+                sprite->setColor(col);
             }
         }
     }
