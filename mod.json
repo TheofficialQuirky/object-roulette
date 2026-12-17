@@ -10,7 +10,7 @@
 	"name": "Taste the Rainbow",
 	"version": "v1.0.0",
 	"developer": "theofficialquirky",
-	"description": "Applies a unique random hue shift to every menu button and background. There really isn't much else to say about this.",
+	"description": "Randomly hue-shifts all UI elements. wowzers",
 	"dependencies": {
 		"geode.node-ids": ">=v1.23.3"
 	}
