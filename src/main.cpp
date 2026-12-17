@@ -5,7 +5,9 @@
 #include <Geode/modify/CCLayerColor.hpp>
 #include <Geode/modify/CCMenuItemSpriteExtra.hpp>
 #include <Geode/modify/CCScene.hpp>
+#include <Geode/modify/CCLayer.hpp>
 #include <Geode/modify/FLAlertLayer.hpp>
+#include <Geode/modify/Slider.hpp>
 #include <random>
 using namespace geode::prelude;
 float getPointerHue(void* ptr) {
@@ -148,6 +150,24 @@ void applyUnifiedHue(CCNode* node, float hue) {
         }
     }
 }
+class $modify(HueLayer, CCLayer) {
+    bool init() {
+        if (!CCLayer::init()) return false;
+        if (!isInGameplayWorld(this)) {
+            applyUnifiedHue(this, getPointerHue(this));
+        }
+        return true;
+    }
+};
+class $modify(HueSlider, Slider) {
+    bool init(CCNode* target, SEL_MenuHandler handler, char const* bar, char const* groove, char const* thumb, char const* thumbSel, float scale) {
+        if (!Slider::init(target, handler, bar, groove, thumb, thumbSel, scale)) return false;
+        if (!isInGameplayWorld(this)) {
+            applyUnifiedHue(this, getPointerHue(this));
+        }
+        return true;
+    }
+};
 class $modify(HueScene, CCScene) {
     void addChild(CCNode* child, int zOrder, int tag) {
         CCScene::addChild(child, zOrder, tag);
