@@ -1,16 +1,16 @@
 {
-	"geode": "{{ geode }}",
+	"geode": "6.1.0",
 	"gd": {
 		"win": "2.2091",
 		"android": "2.2091",
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"id": "{{ id }}",
-	"name": "{{ name }}",
-	"version": "{{ version }}",
-	"developer": "{{ developer }}",
-	"description": "{{ description }}",
+	"id": "theofficialquirky.taste-the-rainbow",
+	"name": "Taste the Rainbow",
+	"version": "v1.0.0",
+	"developer": "theofficialquirky",
+	"description": "Applies a unique random hue shift to every menu button and background. There really isn't much else to say about this.",
 	"dependencies": {
 		"geode.node-ids": ">=v1.23.3"
 	}
