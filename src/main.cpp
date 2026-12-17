@@ -1,6 +1,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/CCNode.hpp>
 #include <Geode/modify/CCSprite.hpp>
+#include <Geode/modify/CCSpriteBatchNode.hpp>
 #include <Geode/modify/CCLayerGradient.hpp>
 #include <Geode/modify/CCMenuItemSpriteExtra.hpp>
 #include <random>
@@ -21,8 +22,8 @@ float getRandomHueShift() {
     static std::uniform_real_distribution<float> dis(0.0f, 1.0f);
     return dis(gen);
 }
-ccColor3B getRandomBrightColor() {
-    float h = getRandomHueShift() * 360.0f;
+ccColor3B hueToBrightColor(float hue) {
+    float h = hue * 360.0f;
     float c = 1.0f;
     float x = c * (1.0f - std::abs(std::fmod(h / 60.0f, 2.0f) - 1.0f));
     float r = 0, g = 0, b = 0;
@@ -96,32 +97,52 @@ CCGLProgram* getSharedHueShader() {
     }
     return program;
 }
-void applyMenuHue(CCNode* node, bool buttonsOnly = false) {
+void applyUnifiedHue(CCNode* node, float hue, bool buttonsOnly = false) {
     if (!node) return;
     if (typeinfo_cast<GameObject*>(node)) return;
     if (node->getUserObject("taste-the-rainbow-done"_spr)) return;
     node->setUserObject("taste-the-rainbow-done"_spr, CCBool::create(true));
+    if (auto label = typeinfo_cast<CCLabelBMFont*>(node)) {
+        label->setUserObject("taste-the-rainbow-hue"_spr, HueData::create(hue));
+        label->setShaderProgram(getSharedHueShader());
+        if (auto children = label->getChildren()) {
+            for (auto child : CCArrayExt<CCNode>(children)) {
+                child->setUserObject("taste-the-rainbow-done"_spr, CCBool::create(true));
+            }
+        }
+        return;
+    }
+    if (auto scale9 = typeinfo_cast<cocos2d::extension::CCScale9Sprite*>(node)) {
+        scale9->setColor(hueToBrightColor(hue));
+        if (auto children = scale9->getChildren()) {
+            for (auto child : CCArrayExt<CCNode>(children)) {
+                child->setUserObject("taste-the-rainbow-done"_spr, CCBool::create(true));
+                if (auto subChildren = child->getChildren()) {
+                    for (auto sub : CCArrayExt<CCNode>(subChildren)) {
+                        sub->setUserObject("taste-the-rainbow-done"_spr, CCBool::create(true));
+                    }
+                }
+            }
+        }
+        return;
+    }
     if (auto sprite = typeinfo_cast<CCSprite*>(node)) {
         if (!sprite->getBatchNode() && !typeinfo_cast<CCSpriteBatchNode*>(sprite->getParent())) {
-            sprite->setUserObject("taste-the-rainbow-hue"_spr, HueData::create(getRandomHueShift()));
+            sprite->setUserObject("taste-the-rainbow-hue"_spr, HueData::create(hue));
             sprite->setShaderProgram(getSharedHueShader());
         } else {
-            sprite->setColor(getRandomBrightColor());
+            sprite->setColor(hueToBrightColor(hue));
         }
     } else if (!buttonsOnly) {
-        if (auto label = typeinfo_cast<CCLabelBMFont*>(node)) {
-            label->setColor(getRandomBrightColor());
-        } else if (auto scale9 = typeinfo_cast<cocos2d::extension::CCScale9Sprite*>(node)) {
-            scale9->setColor(getRandomBrightColor());
-        } else if (auto layerColor = typeinfo_cast<CCLayerColor*>(node)) {
+        if (auto layerColor = typeinfo_cast<CCLayerColor*>(node)) {
             if (!typeinfo_cast<CCLayerGradient*>(layerColor)) {
-                layerColor->setColor(getRandomBrightColor());
+                layerColor->setColor(hueToBrightColor(hue));
             }
         }
     }
     if (auto children = node->getChildren()) {
         for (auto child : CCArrayExt<CCNode>(children)) {
-            applyMenuHue(child, buttonsOnly);
+            applyUnifiedHue(child, hue, buttonsOnly);
         }
     }
 }
@@ -130,7 +151,7 @@ class $modify(HueButton, CCMenuItemSpriteExtra) {
         if (!CCMenuItemSpriteExtra::init(normalSprite, selectedSprite, target, selector)) {
             return false;
         }
-        applyMenuHue(this, true);
+        applyUnifiedHue(this, getRandomHueShift(), true);
         return true;
     }
 };
@@ -138,7 +159,7 @@ class $modify(HueNode, CCNode) {
     void addChild(CCNode* child, int zOrder, int tag) {
         CCNode::addChild(child, zOrder, tag);
         if (!PlayLayer::get() && !LevelEditorLayer::get()) {
-            applyMenuHue(child, false);
+            applyUnifiedHue(child, getRandomHueShift(), false);
         }
     }
 };
@@ -154,14 +175,26 @@ class $modify(HueSprite, CCSprite) {
         CCSprite::draw();
     }
 };
+class $modify(HueBatchNode, CCSpriteBatchNode) {
+    void draw() {
+        if (auto data = typeinfo_cast<HueData*>(this->getUserObject("taste-the-rainbow-hue"_spr))) {
+            auto shader = getSharedHueShader();
+            this->setShaderProgram(shader);
+            shader->use();
+            static GLint loc = glGetUniformLocation(shader->getProgram(), "u_hueShift");
+            shader->setUniformLocationWith1f(loc, data->hue);
+        }
+        CCSpriteBatchNode::draw();
+    }
+};
 class $modify(HueGradient, CCLayerGradient) {
     bool initWithColor(const ccColor4B& start, const ccColor4B& end, const CCPoint& v) {
         if (!CCLayerGradient::initWithColor(start, end, v)) {
             return false;
         }
         if (!PlayLayer::get() && !LevelEditorLayer::get()) {
-            this->setStartColor(getRandomBrightColor());
-            this->setEndColor(getRandomBrightColor());
+            this->setStartColor(hueToBrightColor(getRandomHueShift()));
+            this->setEndColor(hueToBrightColor(getRandomHueShift()));
         }
         return true;
     }
