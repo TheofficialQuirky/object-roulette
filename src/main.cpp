@@ -2,6 +2,7 @@
 #include <Geode/modify/CCNode.hpp>
 #include <Geode/modify/CCSprite.hpp>
 #include <Geode/modify/CCLabelBMFont.hpp>
+#include <Geode/modify/CCLabelTTF.hpp>
 #include <Geode/modify/CCLayerColor.hpp>
 #include <Geode/modify/CCLayerGradient.hpp>
 #include <random>
@@ -102,10 +103,12 @@ static bool isGameplayObject(CCNode* node) {
 static void recolorNode(CCNode* node) {
     if (!node || isGameplayObject(node)) return;
     if (auto* label = typeinfo_cast<CCLabelBMFont*>(node)) {
+        label->setCascadeColorEnabled(false);
         label->setColor(randomBrightColor(label));
         return;
     }
     if (auto* ttf = typeinfo_cast<CCLabelTTF*>(node)) {
+        ttf->setCascadeColorEnabled(false);
         ttf->setColor(randomBrightColor(ttf));
         return;
     }
@@ -129,8 +132,32 @@ class $modify(HueLabel, CCLabelBMFont) {
     void setString(char const* text) {
         CCLabelBMFont::setString(text);
         if (!isGameplayObject(this)) {
+            this->setCascadeColorEnabled(false);
             this->setColor(randomBrightColor(this));
         }
+    }
+    void setColor(ccColor3B const& color) {
+        if (!isGameplayObject(this)) {
+            CCLabelBMFont::setColor(randomBrightColor(this));
+            return;
+        }
+        CCLabelBMFont::setColor(color);
+    }
+};
+class $modify(HueTTF, CCLabelTTF) {
+    void setString(char const* text) {
+        CCLabelTTF::setString(text);
+        if (!isGameplayObject(this)) {
+            this->setCascadeColorEnabled(false);
+            this->setColor(randomBrightColor(this));
+        }
+    }
+    void setColor(ccColor3B const& color) {
+        if (!isGameplayObject(this)) {
+            CCLabelTTF::setColor(randomBrightColor(this));
+            return;
+        }
+        CCLabelTTF::setColor(color);
     }
 };
 class $modify(HueLayerColor, CCLayerColor) {
