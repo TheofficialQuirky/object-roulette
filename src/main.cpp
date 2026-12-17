@@ -79,7 +79,7 @@ CCGLProgram* createHueShader(float hueShift) {
     program->initWithVertexShaderByteArray(vertShader, fragShader);
     program->addAttribute(kCCAttributeNamePosition, kCCVertexAttrib_Position);
     program->addAttribute(kCCAttributeNameColor, kCCVertexAttrib_Color);
-    program->addAttribute(kCCAttributeNameTexCoord, kCCVertexAttrib_TexCoord);
+    program->addAttribute(kCCAttributeNameTexCoord, kCCVertexAttrib_TexCoords);
     program->link();
     program->updateUniforms();
     program->use();
