@@ -1,27 +1,22 @@
 #include <Geode/Geode.hpp>
-#include <Geode/modify/CCNode.hpp>
 #include <Geode/modify/CCSprite.hpp>
 #include <Geode/modify/CCLabelBMFont.hpp>
 #include <Geode/modify/CCLayerGradient.hpp>
-#include <Geode/modify/CCMenuItemSpriteExtra.hpp>
 #include <Geode/modify/CCLayerColor.hpp>
+#include <Geode/modify/CCMenuItemSpriteExtra.hpp>
+#include <Geode/modify/CCScene.hpp>
+#include <Geode/modify/FLAlertLayer.hpp>
 #include <random>
 using namespace geode::prelude;
-class HueData : public CCObject {
-public:
-    float hue;
-    static HueData* create(float h) {
-        auto ret = new HueData();
-        ret->hue = h;
-        ret->autorelease();
-        return ret;
-    }
-};
-float getRandomHueShift() {
-    static std::random_device rd;
-    static std::mt19937 gen(rd());
-    static std::uniform_real_distribution<float> dis(0.0f, 1.0f);
-    return dis(gen);
+float getPointerHue(void* ptr) {
+    static uint64_t seed = std::random_device{}();
+    uint64_t x = reinterpret_cast<uintptr_t>(ptr) ^ seed;
+    x ^= x >> 30;
+    x *= 0xbf58476d1ce4e5b9ULL;
+    x ^= x >> 27;
+    x *= 0x94d049bb133111ebULL;
+    x ^= x >> 31;
+    return static_cast<float>(x & 0xFFFFFF) / static_cast<float>(0x1000000);
 }
 ccColor3B hueToBrightColor(float hue) {
     float h = std::fmod(hue, 1.0f) * 360.0f;
@@ -108,15 +103,6 @@ bool isInGameplayWorld(CCNode* node) {
     }
     return false;
 }
-void markDoneRecursive(CCNode* node) {
-    if (!node) return;
-    node->setUserObject("taste-the-rainbow-done"_spr, CCBool::create(true));
-    if (auto children = node->getChildren()) {
-        for (auto child : CCArrayExt<CCNode>(children)) {
-            markDoneRecursive(child);
-        }
-    }
-}
 void colorizeBMFont(CCLabelBMFont* label, float hue) {
     if (!label) return;
     label->setCascadeColorEnabled(false);
@@ -124,7 +110,6 @@ void colorizeBMFont(CCLabelBMFont* label, float hue) {
     label->setColor(col);
     if (auto children = label->getChildren()) {
         for (auto child : CCArrayExt<CCNode>(children)) {
-            child->setUserObject("taste-the-rainbow-done"_spr, CCBool::create(true));
             if (auto sprite = typeinfo_cast<CCSprite*>(child)) {
                 sprite->setColor(col);
             }
@@ -133,10 +118,7 @@ void colorizeBMFont(CCLabelBMFont* label, float hue) {
 }
 void applyUnifiedHue(CCNode* node, float hue) {
     if (!node || isInGameplayWorld(node)) return;
-    if (node->getUserObject("taste-the-rainbow-done"_spr)) return;
-    node->setUserObject("taste-the-rainbow-done"_spr, CCBool::create(true));
     if (auto label = typeinfo_cast<CCLabelBMFont*>(node)) {
-        label->setUserObject("taste-the-rainbow-hue"_spr, HueData::create(hue));
         colorizeBMFont(label, hue);
         return;
     }
@@ -147,12 +129,10 @@ void applyUnifiedHue(CCNode* node, float hue) {
     }
     if (auto scale9 = typeinfo_cast<cocos2d::extension::CCScale9Sprite*>(node)) {
         scale9->setColor(hueToBrightColor(hue));
-        markDoneRecursive(scale9);
         return;
     }
     if (auto sprite = typeinfo_cast<CCSprite*>(node)) {
         if (!sprite->getBatchNode() && !typeinfo_cast<CCSpriteBatchNode*>(sprite->getParent())) {
-            sprite->setUserObject("taste-the-rainbow-hue"_spr, HueData::create(hue));
             sprite->setShaderProgram(getSharedHueShader());
         } else {
             sprite->setColor(hueToBrightColor(hue));
@@ -164,39 +144,39 @@ void applyUnifiedHue(CCNode* node, float hue) {
     }
     if (auto children = node->getChildren()) {
         for (auto child : CCArrayExt<CCNode>(children)) {
-            applyUnifiedHue(child, hue);
+            applyUnifiedHue(child, getPointerHue(child));
         }
     }
 }
+class $modify(HueScene, CCScene) {
+    void addChild(CCNode* child, int zOrder, int tag) {
+        CCScene::addChild(child, zOrder, tag);
+        if (child && !isInGameplayWorld(child)) {
+            applyUnifiedHue(child, getPointerHue(child));
+        }
+    }
+};
+class $modify(HueAlert, FLAlertLayer) {
+    void show() {
+        FLAlertLayer::show();
+        applyUnifiedHue(this, getPointerHue(this));
+    }
+};
 class $modify(HueLayerColor, CCLayerColor) {
     void setColor(const ccColor3B& color) {
         if (!isInGameplayWorld(this) && !typeinfo_cast<CCLayerGradient*>(this)) {
-            CCLayerColor::setColor(hueToBrightColor(getRandomHueShift()));
+            CCLayerColor::setColor(hueToBrightColor(getPointerHue(this)));
             return;
         }
         CCLayerColor::setColor(color);
     }
 };
 class $modify(HueLabel, CCLabelBMFont) {
-    void updateLabel() {
-        CCLabelBMFont::updateLabel();
-        if (isInGameplayWorld(this)) return;
-        auto data = typeinfo_cast<HueData*>(this->getUserObject("taste-the-rainbow-hue"_spr));
-        if (!data) {
-            data = HueData::create(getRandomHueShift());
-            this->setUserObject("taste-the-rainbow-hue"_spr, data);
-        }
-        colorizeBMFont(this, data->hue);
-    }
     void setString(const char* newString) {
         CCLabelBMFont::setString(newString);
-        if (isInGameplayWorld(this)) return;
-        auto data = typeinfo_cast<HueData*>(this->getUserObject("taste-the-rainbow-hue"_spr));
-        if (!data) {
-            data = HueData::create(getRandomHueShift());
-            this->setUserObject("taste-the-rainbow-hue"_spr, data);
+        if (!isInGameplayWorld(this)) {
+            colorizeBMFont(this, getPointerHue(this));
         }
-        colorizeBMFont(this, data->hue);
     }
 };
 class $modify(HueButton, CCMenuItemSpriteExtra) {
@@ -204,26 +184,17 @@ class $modify(HueButton, CCMenuItemSpriteExtra) {
         if (!CCMenuItemSpriteExtra::init(normalSprite, selectedSprite, target, selector)) {
             return false;
         }
-        applyUnifiedHue(this, getRandomHueShift());
+        applyUnifiedHue(this, getPointerHue(this));
         return true;
-    }
-};
-class $modify(HueNode, CCNode) {
-    void addChild(CCNode* child, int zOrder, int tag) {
-        CCNode::addChild(child, zOrder, tag);
-        if (!isInGameplayWorld(child)) {
-            applyUnifiedHue(child, getRandomHueShift());
-        }
     }
 };
 class $modify(HueSprite, CCSprite) {
     void draw() {
-        if (auto data = typeinfo_cast<HueData*>(this->getUserObject("taste-the-rainbow-hue"_spr))) {
+        if (this->getShaderProgram() == getSharedHueShader()) {
             auto shader = getSharedHueShader();
-            this->setShaderProgram(shader);
             shader->use();
             static GLint loc = glGetUniformLocation(shader->getProgram(), "u_hueShift");
-            shader->setUniformLocationWith1f(loc, data->hue);
+            shader->setUniformLocationWith1f(loc, getPointerHue(this));
         }
         CCSprite::draw();
     }
@@ -234,8 +205,8 @@ class $modify(HueGradient, CCLayerGradient) {
             return false;
         }
         if (!isInGameplayWorld(this)) {
-            this->setStartColor(hueToBrightColor(getRandomHueShift()));
-            this->setEndColor(hueToBrightColor(getRandomHueShift()));
+            this->setStartColor(hueToBrightColor(getPointerHue(this)));
+            this->setEndColor(hueToBrightColor(getPointerHue(reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(this) + 1))));
         }
         return true;
     }
