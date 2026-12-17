@@ -1,5 +1,6 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/CCNode.hpp>
+#include <Geode/modify/CCNodeRGBA.hpp>
 #include <Geode/modify/CCSprite.hpp>
 #include <Geode/modify/CCLabelBMFont.hpp>
 #include <Geode/modify/CCLabelTTF.hpp>
@@ -85,7 +86,6 @@ static CCGLProgram* getHueShader() {
     program->addAttribute(kCCAttributeNameTexCoord, kCCVertexAttrib_TexCoords);
     program->link();
     program->updateUniforms();
-
     CCShaderCache::sharedShaderCache()->addProgram(program, SHADER_KEY);
     program->release();
     return program;
@@ -129,15 +129,25 @@ static void recolorNode(CCNode* node) {
         scale9->CCScale9Sprite::setColor(randomBrightColor(scale9));
     }
     else if (auto* layerColor = typeinfo_cast<CCLayerColor*>(node)) {
-        // CCLayerGradient inherits from CCLayerColor and is handled in its own hook
         if (!typeinfo_cast<CCLayerGradient*>(layerColor)) {
             layerColor->CCLayerColor::setColor(randomBrightColor(layerColor));
         }
     }
     else if (auto* sprite = typeinfo_cast<CCSprite*>(node)) {
-        // Batched sprites share a single texture atlas shader, so only apply to standalone sprites
         if (!sprite->getBatchNode() && !typeinfo_cast<CCLabelBMFont*>(sprite->getParent())) {
             sprite->setShaderProgram(getHueShader());
+        } else if (sprite->getBatchNode() && !typeinfo_cast<CCLabelBMFont*>(sprite->getParent())) {
+            auto* parent = sprite->getParent();
+            bool inScale9 = false;
+            for (auto* p = parent; p != nullptr; p = p->getParent()) {
+                if (typeinfo_cast<cocos2d::extension::CCScale9Sprite*>(p)) {
+                    inScale9 = true;
+                    break;
+                }
+            }
+            if (!inScale9) {
+                sprite->setColor(randomBrightColor(parent ? static_cast<void*>(parent) : static_cast<void*>(sprite)));
+            }
         }
     }
 }
@@ -145,6 +155,18 @@ class $modify(HueNode, CCNode) {
     void onEnter() {
         CCNode::onEnter();
         recolorNode(this);
+    }
+};
+class $modify(HueNodeRGBA, CCNodeRGBA) {
+    void setColor(ccColor3B const& color) {
+        if (!isGameplayObject(this) &&
+            !typeinfo_cast<CCLayerGradient*>(this) &&
+            !typeinfo_cast<CCMenuItem*>(this) &&
+            !typeinfo_cast<CCSprite*>(this)) {
+            CCNodeRGBA::setColor(randomBrightColor(this));
+            return;
+        }
+        CCNodeRGBA::setColor(color);
     }
 };
 class $modify(HueLabel, CCLabelBMFont) {
@@ -198,7 +220,6 @@ class $modify(HueLayerColor, CCLayerColor) {
 class $modify(HueGradient, CCLayerGradient) {
     bool initWithColor(ccColor4B const& start, ccColor4B const& end, CCPoint const& v) {
         if (!CCLayerGradient::initWithColor(start, end, v)) return false;
-
         if (!isGameplayObject(this)) {
             this->setStartColor(randomBrightColor(this));
             this->setEndColor(randomBrightColor(&this->m_endColor));
