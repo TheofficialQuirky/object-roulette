@@ -2,9 +2,9 @@
 #include <Geode/modify/CCNode.hpp>
 #include <Geode/modify/CCSprite.hpp>
 #include <Geode/modify/CCLabelBMFont.hpp>
-#include <Geode/modify/CCLabelTTF.hpp>
 #include <Geode/modify/CCLayerGradient.hpp>
 #include <Geode/modify/CCMenuItemSpriteExtra.hpp>
+#include <Geode/modify/TableViewCell.hpp>
 #include <random>
 using namespace geode::prelude;
 class HueData : public CCObject {
@@ -99,6 +99,15 @@ CCGLProgram* getSharedHueShader() {
     }
     return program;
 }
+bool isInGameplayWorld(CCNode* node) {
+    if (!PlayLayer::get() && !LevelEditorLayer::get()) return false;
+    for (CCNode* curr = node; curr != nullptr; curr = curr->getParent()) {
+        if (typeinfo_cast<GameObject*>(curr) || typeinfo_cast<PlayerObject*>(curr)) return true;
+        if (typeinfo_cast<FLAlertLayer*>(curr) || typeinfo_cast<EditorUI*>(curr) || typeinfo_cast<PauseLayer*>(curr) || typeinfo_cast<EditorPauseLayer*>(curr)) return false;
+        if (typeinfo_cast<GJBaseGameLayer*>(curr)) return true;
+    }
+    return false;
+}
 void markDoneRecursive(CCNode* node) {
     if (!node) return;
     node->setUserObject("taste-the-rainbow-done"_spr, CCBool::create(true));
@@ -122,9 +131,8 @@ void colorizeBMFont(CCLabelBMFont* label, float hue) {
         }
     }
 }
-void applyUnifiedHue(CCNode* node, float hue, bool buttonsOnly = false) {
-    if (!node) return;
-    if (typeinfo_cast<GameObject*>(node)) return;
+void applyUnifiedHue(CCNode* node, float hue) {
+    if (!node || isInGameplayWorld(node)) return;
     if (node->getUserObject("taste-the-rainbow-done"_spr)) return;
     node->setUserObject("taste-the-rainbow-done"_spr, CCBool::create(true));
     if (auto label = typeinfo_cast<CCLabelBMFont*>(node)) {
@@ -133,7 +141,6 @@ void applyUnifiedHue(CCNode* node, float hue, bool buttonsOnly = false) {
         return;
     }
     if (auto ttf = typeinfo_cast<CCLabelTTF*>(node)) {
-        ttf->setUserObject("taste-the-rainbow-hue"_spr, HueData::create(hue));
         ttf->setCascadeColorEnabled(false);
         ttf->setColor(hueToBrightColor(hue));
         return;
@@ -150,23 +157,29 @@ void applyUnifiedHue(CCNode* node, float hue, bool buttonsOnly = false) {
         } else {
             sprite->setColor(hueToBrightColor(hue));
         }
-    } else if (!buttonsOnly) {
-        if (auto layerColor = typeinfo_cast<CCLayerColor*>(node)) {
-            if (!typeinfo_cast<CCLayerGradient*>(layerColor)) {
-                layerColor->setColor(hueToBrightColor(hue));
-            }
+    } else if (auto layerColor = typeinfo_cast<CCLayerColor*>(node)) {
+        if (!typeinfo_cast<CCLayerGradient*>(layerColor)) {
+            layerColor->setColor(hueToBrightColor(hue));
         }
     }
     if (auto children = node->getChildren()) {
         for (auto child : CCArrayExt<CCNode>(children)) {
-            applyUnifiedHue(child, hue, buttonsOnly);
+            applyUnifiedHue(child, hue);
         }
     }
 }
+class $modify(HueCell, TableViewCell) {
+    void updateBGColor(int index) {
+        TableViewCell::updateBGColor(index);
+        if (this->m_backgroundLayer) {
+            this->m_backgroundLayer->setColor(hueToBrightColor(getRandomHueShift()));
+        }
+    }
+};
 class $modify(HueLabel, CCLabelBMFont) {
     void updateLabel() {
         CCLabelBMFont::updateLabel();
-        if (PlayLayer::get() || LevelEditorLayer::get()) return;
+        if (isInGameplayWorld(this)) return;
         auto data = typeinfo_cast<HueData*>(this->getUserObject("taste-the-rainbow-hue"_spr));
         if (!data) {
             data = HueData::create(getRandomHueShift());
@@ -176,7 +189,7 @@ class $modify(HueLabel, CCLabelBMFont) {
     }
     void setString(const char* newString) {
         CCLabelBMFont::setString(newString);
-        if (PlayLayer::get() || LevelEditorLayer::get()) return;
+        if (isInGameplayWorld(this)) return;
         auto data = typeinfo_cast<HueData*>(this->getUserObject("taste-the-rainbow-hue"_spr));
         if (!data) {
             data = HueData::create(getRandomHueShift());
@@ -185,45 +198,20 @@ class $modify(HueLabel, CCLabelBMFont) {
         colorizeBMFont(this, data->hue);
     }
 };
-class $modify(HueTTF, CCLabelTTF) {
-    bool initWithString(const char* string, const char* fontName, float fontSize, const CCSize& dimensions, CCTextAlignment hAlignment, CCVerticalTextAlignment vAlignment) {
-        if (!CCLabelTTF::initWithString(string, fontName, fontSize, dimensions, hAlignment, vAlignment)) {
-            return false;
-        }
-        if (!PlayLayer::get() && !LevelEditorLayer::get()) {
-            auto data = HueData::create(getRandomHueShift());
-            this->setUserObject("taste-the-rainbow-hue"_spr, data);
-            this->setCascadeColorEnabled(false);
-            this->setColor(hueToBrightColor(data->hue));
-        }
-        return true;
-    }
-    void setString(const char* label) {
-        CCLabelTTF::setString(label);
-        if (PlayLayer::get() || LevelEditorLayer::get()) return;
-        auto data = typeinfo_cast<HueData*>(this->getUserObject("taste-the-rainbow-hue"_spr));
-        if (!data) {
-            data = HueData::create(getRandomHueShift());
-            this->setUserObject("taste-the-rainbow-hue"_spr, data);
-        }
-        this->setCascadeColorEnabled(false);
-        this->setColor(hueToBrightColor(data->hue));
-    }
-};
 class $modify(HueButton, CCMenuItemSpriteExtra) {
     bool init(CCNode* normalSprite, CCNode* selectedSprite, CCObject* target, SEL_MenuHandler selector) {
         if (!CCMenuItemSpriteExtra::init(normalSprite, selectedSprite, target, selector)) {
             return false;
         }
-        applyUnifiedHue(this, getRandomHueShift(), true);
+        applyUnifiedHue(this, getRandomHueShift());
         return true;
     }
 };
 class $modify(HueNode, CCNode) {
     void addChild(CCNode* child, int zOrder, int tag) {
         CCNode::addChild(child, zOrder, tag);
-        if (!PlayLayer::get() && !LevelEditorLayer::get()) {
-            applyUnifiedHue(child, getRandomHueShift(), false);
+        if (!isInGameplayWorld(child)) {
+            applyUnifiedHue(child, getRandomHueShift());
         }
     }
 };
@@ -244,7 +232,7 @@ class $modify(HueGradient, CCLayerGradient) {
         if (!CCLayerGradient::initWithColor(start, end, v)) {
             return false;
         }
-        if (!PlayLayer::get() && !LevelEditorLayer::get()) {
+        if (!isInGameplayWorld(this)) {
             this->setStartColor(hueToBrightColor(getRandomHueShift()));
             this->setEndColor(hueToBrightColor(getRandomHueShift()));
         }
