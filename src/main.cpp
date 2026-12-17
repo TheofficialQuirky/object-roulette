@@ -4,7 +4,7 @@
 #include <Geode/modify/CCLabelBMFont.hpp>
 #include <Geode/modify/CCLayerGradient.hpp>
 #include <Geode/modify/CCMenuItemSpriteExtra.hpp>
-#include <Geode/modify/TableViewCell.hpp>
+#include <Geode/modify/CCLayerColor.hpp>
 #include <random>
 using namespace geode::prelude;
 class HueData : public CCObject {
@@ -168,12 +168,13 @@ void applyUnifiedHue(CCNode* node, float hue) {
         }
     }
 }
-class $modify(HueCell, TableViewCell) {
-    void updateBGColor(int index) {
-        TableViewCell::updateBGColor(index);
-        if (this->m_backgroundLayer) {
-            this->m_backgroundLayer->setColor(hueToBrightColor(getRandomHueShift()));
+class $modify(HueLayerColor, CCLayerColor) {
+    void setColor(const ccColor3B& color) {
+        if (!isInGameplayWorld(this) && !typeinfo_cast<CCLayerGradient*>(this)) {
+            CCLayerColor::setColor(hueToBrightColor(getRandomHueShift()));
+            return;
         }
+        CCLayerColor::setColor(color);
     }
 };
 class $modify(HueLabel, CCLabelBMFont) {
