@@ -11,6 +11,12 @@
 	"version": "v1.0.0",
 	"developer": "theofficialquirky",
 	"description": "Randomly hue-shifts all UI elements. wowzers",
+	"repository": "https://github.com/theofficialquirky/taste-the-rainbow",
+	"tags": [
+		"joke",
+		"interface",
+		"customization"
+	],
 	"dependencies": {
 		"geode.node-ids": ">=v1.23.3"
 	}
