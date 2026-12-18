@@ -113,15 +113,11 @@ static bool isGameplayObject(CCNode* node) {
     }
     return false;
 }
-static void applyBMFontColor(CCLabelBMFont* label, bool callBaseSetColor) {
+static void applyBMFontColor(CCLabelBMFont* label) {
     if (!label) return;
     label->setCascadeColorEnabled(false);
     ccColor3B col = randomBrightColor(label);
-    if (callBaseSetColor) {
-        label->CCNodeRGBA::setColor(col);
-    } else {
-        label->setColor(col);
-    }
+    label->setColor(col);
     for (auto* child : CCArrayExt<CCNode>(label->getChildren())) {
         if (auto* sprite = typeinfo_cast<CCSprite*>(child)) {
             sprite->setColor(col);
