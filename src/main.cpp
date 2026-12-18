@@ -128,7 +128,7 @@ static void recolorNode(CCNode* node) {
     if (!node) return;
 
     if (auto* label = typeinfo_cast<CCLabelBMFont*>(node)) {
-        if (!isGameplayObject(label)) applyBMFontColor(label, false);
+        if (!isGameplayObject(label)) applyBMFontColor(label);
     }
     else if (auto* ttf = typeinfo_cast<CCLabelTTF*>(node)) {
         if (!isGameplayObject(ttf)) {
@@ -169,7 +169,7 @@ class $modify(HueNodeRGBA, CCNodeRGBA) {
             return;
         }
         if (auto* label = typeinfo_cast<CCLabelBMFont*>(this)) {
-            applyBMFontColor(label, true);
+            applyBMFontColor(label);
         } else if (typeinfo_cast<CCLabelTTF*>(this)) {
             this->setCascadeColorEnabled(false);
             CCNodeRGBA::setColor(randomBrightColor(this));
@@ -185,7 +185,7 @@ class $modify(HueNodeRGBA, CCNodeRGBA) {
 class $modify(HueLabel, CCLabelBMFont) {
     void setString(char const* text) {
         CCLabelBMFont::setString(text);
-        if (!isGameplayObject(this)) applyBMFontColor(this, false);
+        if (!isGameplayObject(this)) applyBMFontColor(this);
     }
 };
 class $modify(HueTTF, CCLabelTTF) {
