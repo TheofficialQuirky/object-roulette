@@ -28,9 +28,16 @@ static ccColor3B randomBrightColor(void* ptr) {
         static_cast<GLubyte>(b * 255)
     };
 }
-static CCGLProgram* getHueShader() {
+static CCGLProgram* getHueShader(GLint* outHueLoc = nullptr) {
     static constexpr auto SHADER_KEY = "geode_hue_shift_shader";
+    static CCGLProgram* lastProgram = nullptr;
+    static GLint cachedHueLoc = -1;
     if (auto* cached = CCShaderCache::sharedShaderCache()->programForKey(SHADER_KEY)) {
+        if (cached != lastProgram) {
+            lastProgram = cached;
+            cachedHueLoc = glGetUniformLocation(cached->getProgram(), "u_hueShift");
+        }
+        if (outHueLoc) *outHueLoc = cachedHueLoc;
         return cached;
     }
     static const char* vert = R"(
@@ -86,6 +93,9 @@ static CCGLProgram* getHueShader() {
     program->updateUniforms();
     CCShaderCache::sharedShaderCache()->addProgram(program, SHADER_KEY);
     program->release();
+    lastProgram = program;
+    cachedHueLoc = glGetUniformLocation(program->getProgram(), "u_hueShift");
+    if (outHueLoc) *outHueLoc = cachedHueLoc;
     return program;
 }
 static bool isGameplayObject(CCNode* node) {
@@ -103,11 +113,15 @@ static bool isGameplayObject(CCNode* node) {
     }
     return false;
 }
-static void styleBMFont(CCLabelBMFont* label) {
+static void applyBMFontColor(CCLabelBMFont* label, bool callBaseSetColor) {
     if (!label) return;
     label->setCascadeColorEnabled(false);
     ccColor3B col = randomBrightColor(label);
-    label->setColor(col);
+    if (callBaseSetColor) {
+        label->CCNodeRGBA::setColor(col);
+    } else {
+        label->setColor(col);
+    }
     for (auto* child : CCArrayExt<CCNode>(label->getChildren())) {
         if (auto* sprite = typeinfo_cast<CCSprite*>(child)) {
             sprite->setColor(col);
@@ -115,23 +129,29 @@ static void styleBMFont(CCLabelBMFont* label) {
     }
 }
 static void recolorNode(CCNode* node) {
-    if (!node || isGameplayObject(node)) return;
+    if (!node) return;
+
     if (auto* label = typeinfo_cast<CCLabelBMFont*>(node)) {
-        styleBMFont(label);
+        if (!isGameplayObject(label)) applyBMFontColor(label, false);
     }
     else if (auto* ttf = typeinfo_cast<CCLabelTTF*>(node)) {
-        ttf->setCascadeColorEnabled(false);
-        ttf->setColor(randomBrightColor(ttf));
+        if (!isGameplayObject(ttf)) {
+            ttf->setCascadeColorEnabled(false);
+            ttf->setColor(randomBrightColor(ttf));
+        }
     }
     else if (auto* scale9 = typeinfo_cast<cocos2d::extension::CCScale9Sprite*>(node)) {
-        scale9->setColor(randomBrightColor(scale9));
+        if (!isGameplayObject(scale9)) {
+            scale9->setColor(randomBrightColor(scale9));
+        }
     }
     else if (auto* layerColor = typeinfo_cast<CCLayerColor*>(node)) {
-        if (!typeinfo_cast<CCLayerGradient*>(layerColor)) {
+        if (!typeinfo_cast<CCLayerGradient*>(layerColor) && !isGameplayObject(layerColor)) {
             layerColor->setColor(randomBrightColor(layerColor));
         }
     }
     else if (auto* sprite = typeinfo_cast<CCSprite*>(node)) {
+        if (isGameplayObject(sprite)) return;
         if (!sprite->getBatchNode() && !typeinfo_cast<CCLabelBMFont*>(sprite->getParent())) {
             sprite->setShaderProgram(getHueShader());
         } else if (sprite->getBatchNode()) {
@@ -153,14 +173,7 @@ class $modify(HueNodeRGBA, CCNodeRGBA) {
             return;
         }
         if (auto* label = typeinfo_cast<CCLabelBMFont*>(this)) {
-            label->setCascadeColorEnabled(false);
-            ccColor3B col = randomBrightColor(label);
-            CCNodeRGBA::setColor(col);
-            for (auto* child : CCArrayExt<CCNode>(label->getChildren())) {
-                if (auto* sprite = typeinfo_cast<CCSprite*>(child)) {
-                    sprite->setColor(col);
-                }
-            }
+            applyBMFontColor(label, true);
         } else if (typeinfo_cast<CCLabelTTF*>(this)) {
             this->setCascadeColorEnabled(false);
             CCNodeRGBA::setColor(randomBrightColor(this));
@@ -176,7 +189,7 @@ class $modify(HueNodeRGBA, CCNodeRGBA) {
 class $modify(HueLabel, CCLabelBMFont) {
     void setString(char const* text) {
         CCLabelBMFont::setString(text);
-        if (!isGameplayObject(this)) styleBMFont(this);
+        if (!isGameplayObject(this)) applyBMFontColor(this, false);
     }
 };
 class $modify(HueTTF, CCLabelTTF) {
@@ -208,11 +221,11 @@ class $modify(HueSprite, CCSprite) {
         CCSprite::setColor(color);
     }
     void draw() {
-        auto* shader = getHueShader();
-        if (m_pShaderProgram == shader) {
+        GLint hueLoc = -1;
+        auto* shader = getHueShader(&hueLoc);
+        if (m_pShaderProgram == shader && hueLoc != -1) {
             ccGLUseProgram(shader->getProgram());
-            static GLint loc = glGetUniformLocation(shader->getProgram(), "u_hueShift");
-            glUniform1f(loc, getHueForNode(this));
+            glUniform1f(hueLoc, getHueForNode(this));
         }
         CCSprite::draw();
     }
