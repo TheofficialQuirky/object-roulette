@@ -1,6 +1,6 @@
 # v1.0.1
 * Fixed `CCClippingNode` stencils breaking
-* Prefixed shader cache key with `_spr`
+* Prevented conflict with other mods
 * Optimized performance
 # v1.0.0
 * Initial release
