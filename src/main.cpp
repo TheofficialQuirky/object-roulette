@@ -26,16 +26,14 @@ static ccColor3B randomBrightColor(void* ptr) {
         static_cast<GLubyte>(b * 255)
     };
 }
-static CCGLProgram* getHueShader(GLint* outHueLoc = nullptr) {
-    static constexpr auto SHADER_KEY = "geode_hue_shift_shader";
-    static CCGLProgram* lastProgram = nullptr;
-    static GLint cachedHueLoc = -1;
+static CCGLProgram* s_hueShader = nullptr;
+static GLint s_hueLoc = -1;
+static CCGLProgram* getHueShader() {
+    if (s_hueShader) return s_hueShader;
+    static constexpr auto SHADER_KEY = "hue_shift_shader"_spr;
     if (auto* cached = CCShaderCache::sharedShaderCache()->programForKey(SHADER_KEY)) {
-        if (cached != lastProgram) {
-            lastProgram = cached;
-            cachedHueLoc = glGetUniformLocation(cached->getProgram(), "u_hueShift");
-        }
-        if (outHueLoc) *outHueLoc = cachedHueLoc;
+        s_hueShader = cached;
+        s_hueLoc = glGetUniformLocation(cached->getProgram(), "u_hueShift");
         return cached;
     }
     static const char* vert = R"(
@@ -91,12 +89,21 @@ static CCGLProgram* getHueShader(GLint* outHueLoc = nullptr) {
     program->updateUniforms();
     CCShaderCache::sharedShaderCache()->addProgram(program, SHADER_KEY);
     program->release();
-    lastProgram = program;
-    cachedHueLoc = glGetUniformLocation(program->getProgram(), "u_hueShift");
-    if (outHueLoc) *outHueLoc = cachedHueLoc;
+    s_hueShader = program;
+    s_hueLoc = glGetUniformLocation(program->getProgram(), "u_hueShift");
     return program;
 }
-static bool isGameplayObject(CCNode* node) {
+static bool shouldSkipNode(CCNode* node) {
+    if (!node) return true;
+    for (auto* curr = node; curr != nullptr; curr = curr->getParent()) {
+        if (auto* parent = curr->getParent()) {
+            if (auto* clipper = typeinfo_cast<CCClippingNode*>(parent)) {
+                if (clipper->getStencil() == curr) {
+                    return true;
+                }
+            }
+        }
+    }
     if (!PlayLayer::get() && !LevelEditorLayer::get()) return false;
     for (auto* curr = node; curr != nullptr; curr = curr->getParent()) {
         if (typeinfo_cast<FLAlertLayer*>(curr) ||
@@ -112,7 +119,7 @@ static bool isGameplayObject(CCNode* node) {
     return false;
 }
 static void recolorNode(CCNode* node) {
-    if (!node || isGameplayObject(node)) return;
+    if (shouldSkipNode(node)) return;
     if (typeinfo_cast<CCLabelBMFont*>(node) || typeinfo_cast<CCLabelTTF*>(node)) return;
     if (auto* scale9 = typeinfo_cast<cocos2d::extension::CCScale9Sprite*>(node)) {
         scale9->setColor(randomBrightColor(scale9));
@@ -136,7 +143,7 @@ class $modify(HueNode, CCNode) {
 };
 class $modify(HueNodeRGBA, CCNodeRGBA) {
     void setColor(ccColor3B const& color) {
-        if (isGameplayObject(this) ||
+        if (shouldSkipNode(this) ||
             typeinfo_cast<CCLabelBMFont*>(this) ||
             typeinfo_cast<CCLabelTTF*>(this) ||
             typeinfo_cast<CCLayerGradient*>(this) ||
@@ -151,7 +158,7 @@ class $modify(HueNodeRGBA, CCNodeRGBA) {
 class $modify(HueGradient, CCLayerGradient) {
     bool initWithColor(ccColor4B const& start, ccColor4B const& end, CCPoint const& v) {
         if (!CCLayerGradient::initWithColor(start, end, v)) return false;
-        if (!isGameplayObject(this)) {
+        if (!shouldSkipNode(this)) {
             this->setStartColor(randomBrightColor(this));
             this->setEndColor(randomBrightColor(&this->m_endColor));
         }
@@ -160,11 +167,9 @@ class $modify(HueGradient, CCLayerGradient) {
 };
 class $modify(HueSprite, CCSprite) {
     void draw() {
-        GLint hueLoc = -1;
-        auto* shader = getHueShader(&hueLoc);
-        if (m_pShaderProgram == shader && hueLoc != -1) {
-            ccGLUseProgram(shader->getProgram());
-            glUniform1f(hueLoc, getHueForNode(this));
+        if (m_pShaderProgram == s_hueShader && s_hueLoc != -1) {
+            ccGLUseProgram(s_hueShader->getProgram());
+            glUniform1f(s_hueLoc, getHueForNode(this));
         }
         CCSprite::draw();
     }
