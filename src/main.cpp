@@ -122,6 +122,7 @@ public:
 class $modify(RoulettePlayLayer, PlayLayer) {
     struct Fields {
         std::unordered_map<int, std::vector<GameObject*>> m_groupedObjects;
+        std::vector<int> m_deletedIDs;
         DeletionHudNode* m_hud = nullptr;
     };
     static double getGameplayWeight(GameObject* obj) {
@@ -170,6 +171,7 @@ class $modify(RoulettePlayLayer, PlayLayer) {
     void setupHasCompleted() {
         PlayLayer::setupHasCompleted();
         m_fields->m_groupedObjects.clear();
+        m_fields->m_deletedIDs.clear();
         std::vector<WeightedObjectEntry> pool;
         for (auto* obj : CCArrayExt<GameObject*>(m_objects)) {
             double weight = getGameplayWeight(obj);
@@ -193,25 +195,30 @@ class $modify(RoulettePlayLayer, PlayLayer) {
     void deleteObjectsByID(int objID) {
         auto it = m_fields->m_groupedObjects.find(objID);
         if (it == m_fields->m_groupedObjects.end()) return;
+        m_fields->m_deletedIDs.push_back(objID);
         for (auto* obj : it->second) {
             if (!obj) continue;
-            this->removeObjectFromSection(obj);
             obj->setVisible(false);
+            obj->m_isNoTouch = true;
             obj->m_isDisabled = true;
             obj->m_isDisabled2 = true;
         }
         FMODAudioEngine::sharedEngine()->playEffect("explode_11.ogg");
     }
     void resetLevel() {
-        PlayLayer::resetLevel();
-        for (auto& [id, list] : m_fields->m_groupedObjects) {
-            for (auto* obj : list) {
+        for (int objID : m_fields->m_deletedIDs) {
+            auto it = m_fields->m_groupedObjects.find(objID);
+            if (it == m_fields->m_groupedObjects.end()) continue;
+            for (auto* obj : it->second) {
                 if (!obj) continue;
                 obj->setVisible(true);
+                obj->m_isNoTouch = false;
                 obj->m_isDisabled = false;
                 obj->m_isDisabled2 = false;
             }
         }
+        m_fields->m_deletedIDs.clear();
+        PlayLayer::resetLevel();
         if (m_fields->m_hud) {
             m_fields->m_hud->resetPool();
         }
