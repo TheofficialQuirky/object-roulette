@@ -137,9 +137,8 @@ public:
 class $modify(RoulettePlayLayer, PlayLayer) {
     struct Fields {
         std::unordered_map<int, std::vector<GameObject*>> m_groupedObjects;
-        std::unordered_map<CheckpointObject*, CheckpointSnapshot> m_checkpointStates;
+        std::vector<CheckpointSnapshot> m_checkpointStack;
         std::vector<int> m_deletedIDs;
-        CheckpointObject* m_pendingCheckpoint = nullptr;
         DeletionHudNode* m_hud = nullptr;
     };
     static double getGameplayWeight(GameObject* obj) {
@@ -167,9 +166,8 @@ class $modify(RoulettePlayLayer, PlayLayer) {
     void setupHasCompleted() {
         PlayLayer::setupHasCompleted();
         m_fields->m_groupedObjects.clear();
-        m_fields->m_checkpointStates.clear();
+        m_fields->m_checkpointStack.clear();
         m_fields->m_deletedIDs.clear();
-        m_fields->m_pendingCheckpoint = nullptr;
         std::vector<WeightedObjectEntry> pool;
         for (auto* obj : CCArrayExt<GameObject*>(m_objects)) {
             double weight = getGameplayWeight(obj);
@@ -196,38 +194,34 @@ class $modify(RoulettePlayLayer, PlayLayer) {
         setObjectsDeletedState(objID, true);
         FMODAudioEngine::sharedEngine()->playEffect("explode_11.ogg");
     }
-    void storeCheckpoint(CheckpointObject* checkpoint) {
-        PlayLayer::storeCheckpoint(checkpoint);
-        if (checkpoint && m_fields->m_hud) {
-            m_fields->m_checkpointStates[checkpoint] = {
+    CheckpointObject* createCheckpoint() {
+        auto cp = PlayLayer::createCheckpoint();
+        if (cp && m_fields->m_hud) {
+            m_fields->m_checkpointStack.push_back({
                 m_fields->m_deletedIDs,
                 m_fields->m_hud->getPool(),
                 m_fields->m_hud->getCountdown()
-            };
+            });
         }
-    }
-    void loadFromCheckpoint(CheckpointObject* checkpoint) {
-        m_fields->m_pendingCheckpoint = checkpoint;
-        PlayLayer::loadFromCheckpoint(checkpoint);
-        m_fields->m_pendingCheckpoint = nullptr;
+        return cp;
     }
     void removeCheckpoint(bool first) {
-        if (m_checkpointArray && m_checkpointArray->count() > 0) {
-            auto* target = static_cast<CheckpointObject*>(first ? m_checkpointArray->objectAtIndex(0) : m_checkpointArray->lastObject());
-            m_fields->m_checkpointStates.erase(target);
+        if (!m_fields->m_checkpointStack.empty()) {
+            if (first) {
+                m_fields->m_checkpointStack.erase(m_fields->m_checkpointStack.begin());
+            } else {
+                m_fields->m_checkpointStack.pop_back();
+            }
         }
         PlayLayer::removeCheckpoint(first);
     }
     void resetLevel() {
-        CheckpointObject* cp = m_fields->m_pendingCheckpoint;
-        if (!cp && m_isPracticeMode && m_checkpointArray && m_checkpointArray->count() > 0) {
-            cp = static_cast<CheckpointObject*>(m_checkpointArray->lastObject());
-        }
-        auto cpIt = cp ? m_fields->m_checkpointStates.find(cp) : m_fields->m_checkpointStates.end();
-        if (cpIt != m_fields->m_checkpointStates.end()) {
-            const auto& snap = cpIt->second;
+        std::vector<int> prevDeleted = m_fields->m_deletedIDs;
+        PlayLayer::resetLevel();
+        if (m_isPracticeMode && !m_fields->m_checkpointStack.empty()) {
+            const auto& snap = m_fields->m_checkpointStack.back();
             std::unordered_set<int> keepDeleted(snap.deletedIDs.begin(), snap.deletedIDs.end());
-            for (int objID : m_fields->m_deletedIDs) {
+            for (int objID : prevDeleted) {
                 if (keepDeleted.find(objID) == keepDeleted.end()) {
                     setObjectsDeletedState(objID, false);
                 }
@@ -236,19 +230,15 @@ class $modify(RoulettePlayLayer, PlayLayer) {
                 setObjectsDeletedState(objID, true);
             }
             m_fields->m_deletedIDs = snap.deletedIDs;
-            PlayLayer::resetLevel();
             if (m_fields->m_hud) {
                 m_fields->m_hud->restoreState(snap.pool, snap.countdown);
             }
         } else {
-            for (int objID : m_fields->m_deletedIDs) {
+            for (int objID : prevDeleted) {
                 setObjectsDeletedState(objID, false);
             }
             m_fields->m_deletedIDs.clear();
-            if (!m_isPracticeMode) {
-                m_fields->m_checkpointStates.clear();
-            }
-            PlayLayer::resetLevel();
+            m_fields->m_checkpointStack.clear();
             if (m_fields->m_hud) {
                 m_fields->m_hud->resetPool();
             }
