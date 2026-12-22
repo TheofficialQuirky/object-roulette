@@ -1,1 +1,1 @@
-Applies a unique random hue shift to every UI element in Geometry Dash. This **<c-FF0000>WILL</c>** ruin your game but it's <c-FF0000>r</c><c-FF7F00>a</c><c-FFFF00>i</c><c-00FF00>n</c><c-00FFFF>b</c><c-007FFF>o</c><c-BF00FF>w</c> so you can't really complain.
+placeholder yada yada
