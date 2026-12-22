@@ -3,145 +3,117 @@
 #include <unordered_map>
 #include <vector>
 #include <random>
-#include <cmath>
 #include <algorithm>
 using namespace geode::prelude;
-class ObjectWheelNode : public CCNode {
+struct WeightedObjectEntry {
+    int objectID;
+    double weight;
+};
+class DeletionHudNode : public CCNode {
 protected:
-    std::vector<int> m_pool;
-    CCNode* m_spinner = nullptr;
+    std::vector<WeightedObjectEntry> m_initialPool;
+    std::vector<WeightedObjectEntry> m_pool;
     CCLabelBMFont* m_timerLabel = nullptr;
-    float m_countdown = 10.0f;
-    bool m_isSpinning = false;
-    int m_pendingWinnerIndex = -1;
+    CCNode* m_alertContainer = nullptr;
+    float m_countdown = 5.0f;
     std::function<void(int)> m_onDeleteObject;
-    static constexpr float WHEEL_RADIUS = 185.0f;
+    static constexpr float INTERVAL_SECONDS = 5.0f;
 public:
-    static ObjectWheelNode* create(const std::vector<int>& objectIDs, std::function<void(int)> onDelete) {
-        auto ret = new ObjectWheelNode();
-        if (ret && ret->init(objectIDs, std::move(onDelete))) {
+    static DeletionHudNode* create(const std::vector<WeightedObjectEntry>& pool, std::function<void(int)> onDelete) {
+        auto ret = new DeletionHudNode();
+        if (ret && ret->init(pool, std::move(onDelete))) {
             ret->autorelease();
             return ret;
         }
         CC_SAFE_DELETE(ret);
         return nullptr;
     }
-    bool init(const std::vector<int>& objectIDs, std::function<void(int)> onDelete) {
+    bool init(const std::vector<WeightedObjectEntry>& pool, std::function<void(int)> onDelete) {
         if (!CCNode::init()) return false;
-        m_pool = objectIDs;
+        m_initialPool = pool;
+        m_pool = pool;
         m_onDeleteObject = std::move(onDelete);
-        m_spinner = CCNode::create();
-        this->addChild(m_spinner);
-        auto pointer = CCSprite::createWithSpriteFrameName("edit_upBtn_001.png");
-        if (pointer) {
-            pointer->setRotation(90.f);
-            pointer->setScale(0.95f);
-            pointer->setPosition({ -WHEEL_RADIUS - 12.f, 0.f });
-            this->addChild(pointer, 10);
-        }
-        m_timerLabel = CCLabelBMFont::create("10.0s", "bigFont.fnt");
+        m_timerLabel = CCLabelBMFont::create("5.0s", "bigFont.fnt");
         m_timerLabel->setScale(0.55f);
         m_timerLabel->setAnchorPoint({ 1.f, 0.5f });
-        m_timerLabel->setPosition({ -115.f, 115.f });
+        m_timerLabel->setPosition({ 0.f, 45.f });
         this->addChild(m_timerLabel, 10);
-        rebuildWheelVisuals(false);
+        m_alertContainer = CCNode::create();
+        m_alertContainer->setPosition({ -35.f, -5.f });
+        this->addChild(m_alertContainer, 10);
         this->scheduleUpdate();
         return true;
     }
-    void resetPool(const std::vector<int>& objectIDs) {
-        m_spinner->stopAllActions();
-        m_pool = objectIDs;
-        m_pendingWinnerIndex = -1;
-        m_isSpinning = false;
-        m_countdown = 10.0f;
-        rebuildWheelVisuals(false);
+    void resetPool() {
+        m_pool = m_initialPool;
+        m_countdown = INTERVAL_SECONDS;
+        m_alertContainer->removeAllChildren();
+        m_timerLabel->setString(m_pool.empty() ? "EMPTY" : "5.0s");
     }
-    void rebuildWheelVisuals(bool keepRotation) {
-        float prevRot = keepRotation ? m_spinner->getRotation() : 0.f;
-        m_spinner->removeAllChildren();
-        m_spinner->setRotation(prevRot);
-        size_t count = m_pool.size();
-        if (count == 0) {
-            m_timerLabel->setString("EMPTY");
-            return;
+    void showDeletedPreview(int objID) {
+        m_alertContainer->removeAllChildren();
+        m_alertContainer->stopAllActions();
+        m_alertContainer->setScale(1.0f);
+        auto bg = CCScale9Sprite::create("square02_001.png");
+        bg->setOpacity(150);
+        bg->setContentSize({ 74.f, 74.f });
+        m_alertContainer->addChild(bg);
+        auto label = CCLabelBMFont::create("DELETED", "bigFont.fnt");
+        label->setColor({ 255, 80, 80 });
+        label->setScale(0.32f);
+        label->setPosition({ 0.f, 25.f });
+        m_alertContainer->addChild(label, 2);
+        if (auto* preview = GameObject::createWithKey(objID)) {
+            preview->customSetup();
+            preview->updateMainColor({ 255, 255, 255 });
+            preview->updateSecondaryColor({ 255, 255, 255 });
+            preview->setPosition({ 0.f, -6.f });
+            float maxDim = std::max(preview->getContentWidth(), preview->getContentHeight());
+            if (maxDim > 0.f) {
+                preview->setScale(std::min(1.1f, 36.f / maxDim));
+            }
+            m_alertContainer->addChild(preview, 2);
         }
-        auto drawNode = CCDrawNode::create();
-        m_spinner->addChild(drawNode);
-        float sliceAngleRad = (2.0f * M_PI) / static_cast<float>(count);
-        for (size_t i = 0; i < count; ++i) {
-            float startRad = i * sliceAngleRad;
-            float endRad = (i + 1) * sliceAngleRad;
-            std::vector<CCPoint> verts = { { 0.f, 0.f } };
-            int segments = std::max(4, static_cast<int>(36 / count) + 3);
-            for (int s = 0; s <= segments; ++s) {
-                float a = startRad + (endRad - startRad) * (static_cast<float>(s) / segments);
-                verts.push_back({ std::cos(a) * WHEEL_RADIUS, std::sin(a) * WHEEL_RADIUS });
-            }
-            ccColor4F fill = (i % 2 == 0)
-                ? ccColor4F{ 0.16f, 0.52f, 0.92f, 0.9f }
-                : ccColor4F{ 0.90f, 0.28f, 0.34f, 0.9f };
-            if (count % 2 == 1 && i == count - 1) {
-                fill = { 0.22f, 0.75f, 0.40f, 0.9f };
-            }
-            drawNode->drawPolygon(verts.data(), verts.size(), fill, 1.5f, { 1.f, 1.f, 1.f, 0.75f });
-            int objID = m_pool[i];
-            if (auto* preview = GameObject::createWithKey(objID)) {
-                preview->customSetup();
-                preview->updateMainColor({ 255, 255, 255 });
-                preview->updateSecondaryColor({ 255, 255, 255 });
-                float midRad = (startRad + endRad) * 0.5f;
-                float dist = WHEEL_RADIUS * 0.74f;
-                preview->setPosition({ std::cos(midRad) * dist, std::sin(midRad) * dist });
-                float maxDim = std::max(preview->getContentWidth(), preview->getContentHeight());
-                if (maxDim > 0.f) {
-                    float arcWidth = (WHEEL_RADIUS * 0.74f) * sliceAngleRad;
-                    float targetSize = std::min(34.f, arcWidth * 0.65f);
-                    preview->setScale(std::max(0.35f, targetSize / maxDim));
-                }
-                preview->setRotation(-CC_RADIANS_TO_DEGREES(midRad) + 180.f);
-                m_spinner->addChild(preview, 2);
-            }
-        }
+        m_alertContainer->setScale(0.2f);
+        m_alertContainer->runAction(CCSequence::create(
+            CCEaseBackOut::create(CCScaleTo::create(0.25f, 1.0f)),
+            CCDelayTime::create(1.8f),
+            CCEaseIn::create(CCScaleTo::create(0.2f, 0.0f), 2.0f),
+            CCCallFunc::create(m_alertContainer, callfunc_selector(CCNode::removeAllChildren)),
+            nullptr
+        ));
     }
-    void triggerSpinNow() {
-        if (m_isSpinning || m_pool.empty()) return;
-        m_isSpinning = true;
-        m_timerLabel->setString("SPINNING!");
+    void deleteRandomObjects(int count) {
+        if (m_pool.empty()) return;
         static std::mt19937 rng(std::random_device{}());
-        std::uniform_int_distribution<size_t> dist(0, m_pool.size() - 1);
-        m_pendingWinnerIndex = static_cast<int>(dist(rng));
-        float sliceDeg = 360.0f / static_cast<float>(m_pool.size());
-        float sliceCenterDeg = (m_pendingWinnerIndex + 0.5f) * sliceDeg;
-        float desiredAngle = 180.0f - sliceCenterDeg;
-        float currentNorm = std::fmod(m_spinner->getRotation(), 360.0f);
-        if (currentNorm < 0.f) currentNorm += 360.f;
-        float desiredNorm = std::fmod(desiredAngle, 360.0f);
-        if (desiredNorm < 0.f) desiredNorm += 360.f;
-        float delta = desiredNorm - currentNorm;
-        if (delta <= 0.f) delta += 360.f;
-        float totalSpin = delta + (360.0f * 5.0f);
-        auto spinAction = CCEaseExponentialOut::create(CCRotateBy::create(5.0f, totalSpin));
-        auto finishCallback = CCCallFunc::create(this, callfunc_selector(ObjectWheelNode::onSpinFinished));
-        m_spinner->runAction(CCSequence::create(spinAction, finishCallback, nullptr));
-    }
-    void onSpinFinished() {
-        if (m_pendingWinnerIndex >= 0 && m_pendingWinnerIndex < static_cast<int>(m_pool.size())) {
-            int deletedID = m_pool[m_pendingWinnerIndex];
-            if (m_onDeleteObject) {
-                m_onDeleteObject(deletedID);
+        int lastDeletedID = -1;
+        for (int n = 0; n < count && !m_pool.empty(); ++n) {
+            std::vector<double> weights;
+            weights.reserve(m_pool.size());
+            for (const auto& entry : m_pool) {
+                weights.push_back(entry.weight);
             }
-            m_pool.erase(m_pool.begin() + m_pendingWinnerIndex);
-            rebuildWheelVisuals(true);
+            std::discrete_distribution<size_t> dist(weights.begin(), weights.end());
+            size_t pickedIdx = dist(rng);
+            lastDeletedID = m_pool[pickedIdx].objectID;
+            if (m_onDeleteObject) {
+                m_onDeleteObject(lastDeletedID);
+            }
+            m_pool.erase(m_pool.begin() + pickedIdx);
         }
-        m_pendingWinnerIndex = -1;
-        m_isSpinning = false;
-        m_countdown = 10.0f;
+        if (lastDeletedID != -1) {
+            showDeletedPreview(lastDeletedID);
+        }
+        if (m_pool.empty()) {
+            m_timerLabel->setString("EMPTY");
+        }
     }
     void update(float dt) override {
-        if (m_isSpinning || m_pool.empty()) return;
+        if (m_pool.empty()) return;
         m_countdown -= dt;
         if (m_countdown <= 0.0f) {
-            triggerSpinNow();
+            m_countdown = INTERVAL_SECONDS;
+            deleteRandomObjects(1);
         } else {
             m_timerLabel->setString(fmt::format("{:.1f}s", m_countdown).c_str());
         }
@@ -150,13 +122,11 @@ public:
 class $modify(RoulettePlayLayer, PlayLayer) {
     struct Fields {
         std::unordered_map<int, std::vector<GameObject*>> m_groupedObjects;
-        std::vector<int> m_initialPool;
-        ObjectWheelNode* m_wheel = nullptr;
+        DeletionHudNode* m_hud = nullptr;
     };
-    static bool isGameplayObject(GameObject* obj) {
-        if (!obj || obj->m_objectID <= 0 || obj->m_isTrigger || obj->m_isDecoration || obj->m_isDecoration2) return false;
+    static double getGameplayWeight(GameObject* obj) {
+        if (!obj || obj->m_objectID <= 0 || obj->m_isTrigger || obj->m_isDecoration || obj->m_isDecoration2) return 0.0;
         switch (obj->m_objectType) {
-            case GameObjectType::Solid:
             case GameObjectType::Hazard:
             case GameObjectType::InverseGravityPortal:
             case GameObjectType::NormalGravityPortal:
@@ -189,37 +159,35 @@ class $modify(RoulettePlayLayer, PlayLayer) {
             case GameObjectType::SoloPortal:
             case GameObjectType::InverseMirrorPortal:
             case GameObjectType::NormalMirrorPortal:
+                return 6.0;
+            case GameObjectType::Solid:
             case GameObjectType::Slope:
-                return true;
+                return 3.0;
             default:
-                return false;
+                return 0.0;
         }
     }
     void setupHasCompleted() {
         PlayLayer::setupHasCompleted();
         m_fields->m_groupedObjects.clear();
-        m_fields->m_initialPool.clear();
+        std::vector<WeightedObjectEntry> pool;
         for (auto* obj : CCArrayExt<GameObject*>(m_objects)) {
-            if (!isGameplayObject(obj)) continue;
+            double weight = getGameplayWeight(obj);
+            if (weight <= 0.0) continue;
             auto& list = m_fields->m_groupedObjects[obj->m_objectID];
             if (list.empty()) {
-                m_fields->m_initialPool.push_back(obj->m_objectID);
+                pool.push_back({ obj->m_objectID, weight });
             }
             list.push_back(obj);
         }
-        if (m_fields->m_initialPool.size() > 16) {
-            static std::mt19937 rng(std::random_device{}());
-            std::shuffle(m_fields->m_initialPool.begin(), m_fields->m_initialPool.end(), rng);
-            m_fields->m_initialPool.resize(16);
-        }
         if (m_uiLayer) {
             auto winSize = CCDirector::sharedDirector()->getWinSize();
-            auto wheel = ObjectWheelNode::create(m_fields->m_initialPool, [this](int objID) {
+            auto hud = DeletionHudNode::create(pool, [this](int objID) {
                 this->deleteObjectsByID(objID);
             });
-            wheel->setPosition({ winSize.width + 105.f, winSize.height * 0.5f });
-            m_uiLayer->addChild(wheel, 100);
-            m_fields->m_wheel = wheel;
+            hud->setPosition({ winSize.width - 18.f, winSize.height * 0.5f });
+            m_uiLayer->addChild(hud, 100);
+            m_fields->m_hud = hud;
         }
     }
     void deleteObjectsByID(int objID) {
@@ -244,8 +212,8 @@ class $modify(RoulettePlayLayer, PlayLayer) {
                 obj->m_isDisabled2 = false;
             }
         }
-        if (m_fields->m_wheel) {
-            m_fields->m_wheel->resetPool(m_fields->m_initialPool);
+        if (m_fields->m_hud) {
+            m_fields->m_hud->resetPool();
         }
     }
 };
