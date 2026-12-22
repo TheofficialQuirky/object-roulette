@@ -11,6 +11,7 @@ struct WeightedObjectEntry {
     double weight;
 };
 struct CheckpointSnapshot {
+    CCObject* checkpointPtr;
     std::vector<int> deletedIDs;
     std::vector<WeightedObjectEntry> pool;
     float countdown;
@@ -168,27 +169,40 @@ class $modify(RoulettePlayLayer, PlayLayer) {
             obj->m_isDisabled2 = deleted;
         }
     }
+    void enforceDeletedObjects() {
+        for (int objID : m_fields->m_deletedIDs) {
+            setObjectsDeletedState(objID, true);
+        }
+    }
     void syncCheckpoints() {
         if (!m_checkpointArray || !m_fields->m_hud) return;
         size_t count = m_checkpointArray->count();
-        if (count > m_fields->m_checkpointStack.size()) {
-            while (m_fields->m_checkpointStack.size() < count) {
-                m_fields->m_checkpointStack.push_back({
-                    m_fields->m_deletedIDs,
-                    m_fields->m_hud->getPool(),
-                    m_fields->m_hud->getCountdown()
-                });
-            }
-        } else if (count < m_fields->m_checkpointStack.size()) {
-            if (count == 0) {
-                m_fields->m_checkpointStack.clear();
-            } else {
-                m_fields->m_checkpointStack.erase(
-                    m_fields->m_checkpointStack.begin(),
-                    m_fields->m_checkpointStack.begin() + (m_fields->m_checkpointStack.size() - count)
-                );
-            }
+        if (count == 0) {
+            m_fields->m_checkpointStack.clear();
+            enforceDeletedObjects();
+            return;
         }
+        CCObject* latestCP = m_checkpointArray->lastObject();
+        while (!m_fields->m_checkpointStack.empty()) {
+            bool stillExists = false;
+            for (unsigned int i = 0; i < count; ++i) {
+                if (m_checkpointArray->objectAtIndex(i) == m_fields->m_checkpointStack.back().checkpointPtr) {
+                    stillExists = true;
+                    break;
+                }
+            }
+            if (stillExists) break;
+            m_fields->m_checkpointStack.pop_back();
+        }
+        if (m_fields->m_checkpointStack.empty() || m_fields->m_checkpointStack.back().checkpointPtr != latestCP) {
+            m_fields->m_checkpointStack.push_back({
+                latestCP,
+                m_fields->m_deletedIDs,
+                m_fields->m_hud->getPool(),
+                m_fields->m_hud->getCountdown()
+            });
+        }
+        enforceDeletedObjects();
     }
     void setupHasCompleted() {
         PlayLayer::setupHasCompleted();
@@ -228,7 +242,6 @@ class $modify(RoulettePlayLayer, PlayLayer) {
         FMODAudioEngine::sharedEngine()->playEffect("explode_11.ogg");
     }
     void resetLevel() {
-        syncCheckpoints();
         std::vector<int> prevDeleted = m_fields->m_deletedIDs;
         PlayLayer::resetLevel();
         if (m_checkpointArray && m_checkpointArray->count() > 0 && !m_fields->m_checkpointStack.empty()) {
@@ -239,10 +252,8 @@ class $modify(RoulettePlayLayer, PlayLayer) {
                     setObjectsDeletedState(objID, false);
                 }
             }
-            for (int objID : snap.deletedIDs) {
-                setObjectsDeletedState(objID, true);
-            }
             m_fields->m_deletedIDs = snap.deletedIDs;
+            enforceDeletedObjects();
             if (m_fields->m_hud) {
                 m_fields->m_hud->restoreState(snap.pool, snap.countdown);
             }
