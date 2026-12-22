@@ -85,7 +85,10 @@ public:
             }
             drawNode->drawPolygon(verts.data(), verts.size(), fill, 1.5f, { 1.f, 1.f, 1.f, 0.75f });
             int objID = m_pool[i];
-            if (auto* preview = ObjectToolbox::sharedState()->gridNodeForKey(objID)) {
+            if (auto* preview = GameObject::createWithKey(objID)) {
+                preview->customSetup();
+                preview->updateMainColor({ 255, 255, 255 });
+                preview->updateSecondaryColor({ 255, 255, 255 });
                 float midRad = (startRad + endRad) * 0.5f;
                 float dist = WHEEL_RADIUS * 0.74f;
                 preview->setPosition({ std::cos(midRad) * dist, std::sin(midRad) * dist });
@@ -174,15 +177,18 @@ class $modify(RoulettePlayLayer, PlayLayer) {
             case GameObjectType::RedJumpRing:
             case GameObjectType::GreenRing:
             case GameObjectType::DashRing:
+            case GameObjectType::GravityDashRing:
             case GameObjectType::GravityRing:
             case GameObjectType::DropRing:
             case GameObjectType::CustomRing:
             case GameObjectType::TeleportPortal:
-            case GameObjectType::SpeedPortal:
-            case GameObjectType::SizePortal:
+            case GameObjectType::Modifier:
+            case GameObjectType::RegularSizePortal:
+            case GameObjectType::MiniSizePortal:
             case GameObjectType::DualPortal:
             case GameObjectType::SoloPortal:
-            case GameObjectType::MirrorPortal:
+            case GameObjectType::InverseMirrorPortal:
+            case GameObjectType::NormalMirrorPortal:
             case GameObjectType::Slope:
                 return true;
             default:
