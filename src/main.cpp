@@ -35,8 +35,8 @@ public:
         m_onDeleteObject = std::move(onDelete);
         m_timerLabel = CCLabelBMFont::create("5.0s", "bigFont.fnt");
         m_timerLabel->setScale(0.55f);
-        m_timerLabel->setAnchorPoint({ 1.f, 0.5f });
-        m_timerLabel->setPosition({ 0.f, 45.f });
+        m_timerLabel->setAnchorPoint({ 0.5f, 0.5f });
+        m_timerLabel->setPosition({ -35.f, 45.f });
         this->addChild(m_timerLabel, 10);
         m_alertContainer = CCNode::create();
         m_alertContainer->setPosition({ -35.f, -5.f });
@@ -126,47 +126,15 @@ class $modify(RoulettePlayLayer, PlayLayer) {
         DeletionHudNode* m_hud = nullptr;
     };
     static double getGameplayWeight(GameObject* obj) {
-        if (!obj || obj->m_objectID <= 0 || obj->m_isTrigger || obj->m_isDecoration || obj->m_isDecoration2) return 0.0;
-        switch (obj->m_objectType) {
-            case GameObjectType::Hazard:
-            case GameObjectType::InverseGravityPortal:
-            case GameObjectType::NormalGravityPortal:
-            case GameObjectType::ShipPortal:
-            case GameObjectType::CubePortal:
-            case GameObjectType::BallPortal:
-            case GameObjectType::UfoPortal:
-            case GameObjectType::WavePortal:
-            case GameObjectType::RobotPortal:
-            case GameObjectType::SpiderPortal:
-            case GameObjectType::SwingPortal:
-            case GameObjectType::YellowJumpPad:
-            case GameObjectType::PinkJumpPad:
-            case GameObjectType::RedJumpPad:
-            case GameObjectType::GravityPad:
-            case GameObjectType::YellowJumpRing:
-            case GameObjectType::PinkJumpRing:
-            case GameObjectType::RedJumpRing:
-            case GameObjectType::GreenRing:
-            case GameObjectType::DashRing:
-            case GameObjectType::GravityDashRing:
-            case GameObjectType::GravityRing:
-            case GameObjectType::DropRing:
-            case GameObjectType::CustomRing:
-            case GameObjectType::TeleportPortal:
-            case GameObjectType::Modifier:
-            case GameObjectType::RegularSizePortal:
-            case GameObjectType::MiniSizePortal:
-            case GameObjectType::DualPortal:
-            case GameObjectType::SoloPortal:
-            case GameObjectType::InverseMirrorPortal:
-            case GameObjectType::NormalMirrorPortal:
-                return 6.0;
-            case GameObjectType::Solid:
-            case GameObjectType::Slope:
-                return 3.0;
-            default:
-                return 0.0;
+        if (!obj || obj->m_objectID <= 0 || obj->m_isTrigger) return 0.0;
+        if (obj->m_isDecoration || obj->m_isDecoration2 || obj->m_isNoTouch || obj->m_objectType == GameObjectType::Decoration) {
+            return 1.0;
         }
+        auto rect = obj->getObjectRect();
+        if (rect.size.width > 0.0f && rect.size.height > 0.0f) {
+            return 3.0;
+        }
+        return 1.0;
     }
     void setupHasCompleted() {
         PlayLayer::setupHasCompleted();
