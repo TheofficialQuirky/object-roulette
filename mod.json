@@ -6,16 +6,14 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"id": "theofficialquirky.taste-the-rainbow",
-	"name": "Taste the Rainbow",
-	"version": "v1.0.1",
+	"id": "theofficialquirky.object-roulette",
+	"name": "Object Roulette",
+	"version": "v1.0.0",
 	"developer": "theofficialquirky",
-	"description": "Randomly hue-shifts all UI elements. wowzers",
-	"repository": "https://github.com/theofficialquirky/taste-the-rainbow",
+	"description": "Deletes a random object every 15 seconds",
+	"repository": "https://github.com/theofficialquirky/object-roulette",
 	"tags": [
-		"joke",
-		"interface",
-		"customization"
+		"joke"
 	],
 	"dependencies": {
 		"geode.node-ids": ">=v1.23.3"
