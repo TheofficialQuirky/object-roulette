@@ -1,176 +1,204 @@
 #include <Geode/Geode.hpp>
-#include <Geode/modify/CCNode.hpp>
-#include <Geode/modify/CCNodeRGBA.hpp>
-#include <Geode/modify/CCSprite.hpp>
-#include <Geode/modify/CCLayerGradient.hpp>
+#include <Geode/modify/PlayLayer.hpp>
+#include <unordered_map>
+#include <vector>
 #include <random>
+#include <cmath>
+#include <algorithm>
 using namespace geode::prelude;
-static float getHueForNode(void* ptr) {
-    static const size_t seed = std::random_device{}();
-    size_t h = std::hash<void*>{}(ptr) ^ (seed + 0x9e3779b9 + (seed << 6) + (seed >> 2));
-    return static_cast<float>(h % 10000) / 10000.0f;
-}
-static ccColor3B randomBrightColor(void* ptr) {
-    float h = getHueForNode(ptr) * 360.0f;
-    float x = 1.0f - std::abs(std::fmod(h / 60.0f, 2.0f) - 1.0f);
-    float r = 0, g = 0, b = 0;
-    if (h < 60)       { r = 1; g = x; }
-    else if (h < 120) { r = x; g = 1; }
-    else if (h < 180) { g = 1; b = x; }
-    else if (h < 240) { g = x; b = 1; }
-    else if (h < 300) { r = x; b = 1; }
-    else              { r = 1; b = x; }
-    return {
-        static_cast<GLubyte>(r * 255),
-        static_cast<GLubyte>(g * 255),
-        static_cast<GLubyte>(b * 255)
-    };
-}
-static CCGLProgram* s_hueShader = nullptr;
-static GLint s_hueLoc = -1;
-static CCGLProgram* getHueShader() {
-    if (s_hueShader) return s_hueShader;
-    static constexpr auto SHADER_KEY = "hue_shift_shader"_spr;
-    if (auto* cached = CCShaderCache::sharedShaderCache()->programForKey(SHADER_KEY)) {
-        s_hueShader = cached;
-        s_hueLoc = glGetUniformLocation(cached->getProgram(), "u_hueShift");
-        return cached;
+class ObjectWheelNode : public CCNode {
+protected:
+    std::vector<int> m_pool;
+    CCNode* m_spinner = nullptr;
+    CCLabelBMFont* m_timerLabel = nullptr;
+    float m_countdown = 10.0f;
+    bool m_isSpinning = false;
+    int m_pendingWinnerIndex = -1;
+    std::function<void(int)> m_onDeleteObject;
+    static constexpr float WHEEL_RADIUS = 58.0f;
+public:
+    static ObjectWheelNode* create(const std::vector<int>& objectIDs, std::function<void(int)> onDelete) {
+        auto ret = new ObjectWheelNode();
+        if (ret && ret->init(objectIDs, std::move(onDelete))) {
+            ret->autorelease();
+            return ret;
+        }
+        CC_SAFE_DELETE(ret);
+        return nullptr;
     }
-    static const char* vert = R"(
-        attribute vec4 a_position;
-        attribute vec2 a_texCoord;
-        attribute vec4 a_color;
-        varying vec4 v_fragmentColor;
-        varying vec2 v_texCoord;
-        void main() {
-            gl_Position = CC_MVPMatrix * a_position;
-            v_fragmentColor = a_color;
-            v_texCoord = a_texCoord;
+    bool init(const std::vector<int>& objectIDs, std::function<void(int)> onDelete) {
+        if (!CCNode::init()) return false;
+        m_pool = objectIDs;
+        m_onDeleteObject = std::move(onDelete);
+        m_spinner = CCNode::create();
+        this->addChild(m_spinner);
+        auto pointer = CCSprite::createWithSpriteFrameName("edit_upBtn_001.png");
+        if (pointer) {
+            pointer->setRotation(90.f);
+            pointer->setScale(0.65f);
+            pointer->setPosition({ -WHEEL_RADIUS - 10.f, 0.f });
+            this->addChild(pointer, 10);
         }
-    )";
-    static const char* frag = R"(
-        #ifdef GL_ES
-        precision mediump float;
-        #endif
-        varying vec4 v_fragmentColor;
-        varying vec2 v_texCoord;
-        uniform sampler2D CC_Texture0;
-        uniform float u_hueShift;
-        vec3 rgb2hsv(vec3 c) {
-            vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
-            vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
-            vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
-            float d = q.x - min(q.w, q.y);
-            return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + 1e-10)), d / (q.x + 1e-10), q.x);
+        m_timerLabel = CCLabelBMFont::create("10.0s", "bigFont.fnt");
+        m_timerLabel->setScale(0.45f);
+        m_timerLabel->setPosition({ 0.f, WHEEL_RADIUS + 18.f });
+        this->addChild(m_timerLabel, 10);
+        rebuildWheelVisuals();
+        this->scheduleUpdate();
+        return true;
+    }
+    void resetPool(const std::vector<int>& objectIDs) {
+        m_spinner->stopAllActions();
+        m_pool = objectIDs;
+        m_pendingWinnerIndex = -1;
+        m_isSpinning = false;
+        m_countdown = 10.0f;
+        rebuildWheelVisuals();
+    }
+    void rebuildWheelVisuals() {
+        m_spinner->removeAllChildren();
+        m_spinner->setRotation(0.f);
+        size_t count = m_pool.size();
+        if (count == 0) {
+            m_timerLabel->setString("EMPTY");
+            return;
         }
-        vec3 hsv2rgb(vec3 c) {
-            vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
-            vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
-            return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
-        }
-        void main() {
-            vec4 tex = texture2D(CC_Texture0, v_texCoord) * v_fragmentColor;
-            if (tex.a <= 0.001) {
-                gl_FragColor = vec4(0.0);
-                return;
+        auto drawNode = CCDrawNode::create();
+        m_spinner->addChild(drawNode);
+        float sliceAngleRad = (2.0f * M_PI) / static_cast<float>(count);
+        for (size_t i = 0; i < count; ++i) {
+            float startRad = i * sliceAngleRad;
+            float endRad = (i + 1) * sliceAngleRad;
+            std::vector<CCPoint> verts = { { 0.f, 0.f } };
+            int segments = std::max(3, static_cast<int>(16 / count) + 2);
+            for (int s = 0; s <= segments; ++s) {
+                float a = startRad + (endRad - startRad) * (static_cast<float>(s) / segments);
+                verts.push_back({ std::cos(a) * WHEEL_RADIUS, std::sin(a) * WHEEL_RADIUS });
             }
-            vec3 unpremult = tex.rgb / tex.a;
-            vec3 hsv = rgb2hsv(unpremult);
-            hsv.x = fract(hsv.x + u_hueShift);
-            gl_FragColor = vec4(hsv2rgb(hsv) * tex.a, tex.a);
-        }
-    )";
-    auto* program = new CCGLProgram();
-    program->initWithVertexShaderByteArray(vert, frag);
-    program->addAttribute(kCCAttributeNamePosition, kCCVertexAttrib_Position);
-    program->addAttribute(kCCAttributeNameColor, kCCVertexAttrib_Color);
-    program->addAttribute(kCCAttributeNameTexCoord, kCCVertexAttrib_TexCoords);
-    program->link();
-    program->updateUniforms();
-    CCShaderCache::sharedShaderCache()->addProgram(program, SHADER_KEY);
-    program->release();
-    s_hueShader = program;
-    s_hueLoc = glGetUniformLocation(program->getProgram(), "u_hueShift");
-    return program;
-}
-static bool shouldSkipNode(CCNode* node) {
-    if (!node) return true;
-    for (auto* curr = node; curr != nullptr; curr = curr->getParent()) {
-        if (auto* parent = curr->getParent()) {
-            if (auto* clipper = typeinfo_cast<CCClippingNode*>(parent)) {
-                if (clipper->getStencil() == curr) {
-                    return true;
+            ccColor4F fill = (i % 2 == 0)
+                ? ccColor4F{ 0.18f, 0.55f, 0.95f, 0.85f }
+                : ccColor4F{ 0.92f, 0.30f, 0.35f, 0.85f };
+            if (count % 2 == 1 && i == count - 1) {
+                fill = { 0.25f, 0.78f, 0.42f, 0.85f };
+            }
+            drawNode->drawPolygon(verts.data(), verts.size(), fill, 1.0f, { 1.f, 1.f, 1.f, 0.6f });
+            int objID = m_pool[i];
+            const char* frameName = ObjectToolbox::sharedState()->intKeyToFrame(objID);
+            if (frameName) {
+                if (auto* icon = CCSprite::createWithSpriteFrameName(frameName)) {
+                    float midRad = (startRad + endRad) * 0.5f;
+                    float dist = WHEEL_RADIUS * 0.62f;
+                    icon->setPosition({ std::cos(midRad) * dist, std::sin(midRad) * dist });
+                    float maxDim = std::max(icon->getContentWidth(), icon->getContentHeight());
+                    if (maxDim > 0.f) {
+                        float targetSize = std::min(22.f, (WHEEL_RADIUS * sliceAngleRad) * 0.65f);
+                        icon->setScale(std::max(0.25f, targetSize / maxDim));
+                    }
+                    icon->setRotation(-CC_RADIANS_TO_DEGREES(midRad));
+                    m_spinner->addChild(icon, 2);
                 }
             }
         }
     }
-    if (!PlayLayer::get() && !LevelEditorLayer::get()) return false;
-    for (auto* curr = node; curr != nullptr; curr = curr->getParent()) {
-        if (typeinfo_cast<FLAlertLayer*>(curr) ||
-            typeinfo_cast<PauseLayer*>(curr) ||
-            typeinfo_cast<EditorPauseLayer*>(curr) ||
-            typeinfo_cast<EditorUI*>(curr)) {
-            return false;
-        }
-        if (typeinfo_cast<GJBaseGameLayer*>(curr)) {
-            return true;
-        }
+    void triggerSpinNow() {
+        if (m_isSpinning || m_pool.empty()) return;
+        m_isSpinning = true;
+        m_timerLabel->setString("SPINNING!");
+        static std::mt19937 rng(std::random_device{}());
+        std::uniform_int_distribution<size_t> dist(0, m_pool.size() - 1);
+        m_pendingWinnerIndex = static_cast<int>(dist(rng));
+        float sliceDeg = 360.0f / static_cast<float>(m_pool.size());
+        float sliceCenterDeg = (m_pendingWinnerIndex + 0.5f) * sliceDeg;
+        float targetRotation = (180.0f - sliceCenterDeg) + (360.0f * 6.0f);
+        auto spinAction = CCEaseExponentialOut::create(CCRotateBy::create(5.0f, targetRotation));
+        auto finishCallback = CCCallFunc::create(this, callfunc_selector(ObjectWheelNode::onSpinFinished));
+        m_spinner->runAction(CCSequence::create(spinAction, finishCallback, nullptr));
     }
-    return false;
-}
-static void recolorNode(CCNode* node) {
-    if (shouldSkipNode(node)) return;
-    if (typeinfo_cast<CCLabelBMFont*>(node) || typeinfo_cast<CCLabelTTF*>(node)) return;
-    if (auto* scale9 = typeinfo_cast<cocos2d::extension::CCScale9Sprite*>(node)) {
-        scale9->setColor(randomBrightColor(scale9));
-    }
-    else if (auto* layerColor = typeinfo_cast<CCLayerColor*>(node)) {
-        if (!typeinfo_cast<CCLayerGradient*>(layerColor)) {
-            layerColor->setColor(randomBrightColor(layerColor));
+    void onSpinFinished() {
+        if (m_pendingWinnerIndex >= 0 && m_pendingWinnerIndex < static_cast<int>(m_pool.size())) {
+            int deletedID = m_pool[m_pendingWinnerIndex];
+            if (m_onDeleteObject) {
+                m_onDeleteObject(deletedID);
+            }
+            m_pool.erase(m_pool.begin() + m_pendingWinnerIndex);
+            rebuildWheelVisuals();
         }
+        m_pendingWinnerIndex = -1;
+        m_isSpinning = false;
+        m_countdown = 10.0f;
     }
-    else if (auto* sprite = typeinfo_cast<CCSprite*>(node)) {
-        if (!sprite->getBatchNode() && !typeinfo_cast<CCLabelBMFont*>(sprite->getParent())) {
-            sprite->setShaderProgram(getHueShader());
+    void update(float dt) override {
+        if (m_isSpinning || m_pool.empty()) return;
+        m_countdown -= dt;
+        if (m_countdown <= 0.0f) {
+            triggerSpinNow();
+        } else {
+            m_timerLabel->setString(fmt::format("{:.1f}s", m_countdown).c_str());
         }
-    }
-}
-class $modify(HueNode, CCNode) {
-    void onEnter() {
-        CCNode::onEnter();
-        recolorNode(this);
-    }
-};
-class $modify(HueNodeRGBA, CCNodeRGBA) {
-    void setColor(ccColor3B const& color) {
-        if (shouldSkipNode(this) ||
-            typeinfo_cast<CCLabelBMFont*>(this) ||
-            typeinfo_cast<CCLabelTTF*>(this) ||
-            typeinfo_cast<CCLayerGradient*>(this) ||
-            typeinfo_cast<CCMenuItem*>(this) ||
-            typeinfo_cast<CCSprite*>(this)) {
-            CCNodeRGBA::setColor(color);
-            return;
-        }
-        CCNodeRGBA::setColor(randomBrightColor(this));
     }
 };
-class $modify(HueGradient, CCLayerGradient) {
-    bool initWithColor(ccColor4B const& start, ccColor4B const& end, CCPoint const& v) {
-        if (!CCLayerGradient::initWithColor(start, end, v)) return false;
-        if (!shouldSkipNode(this)) {
-            this->setStartColor(randomBrightColor(this));
-            this->setEndColor(randomBrightColor(&this->m_endColor));
+class $modify(RoulettePlayLayer, PlayLayer) {
+    struct Fields {
+        std::unordered_map<int, std::vector<GameObject*>> m_groupedObjects;
+        std::vector<int> m_initialPool;
+        ObjectWheelNode* m_wheel = nullptr;
+    };
+    void setupHasCompleted() {
+        PlayLayer::setupHasCompleted();
+        m_fields->m_groupedObjects.clear();
+        m_fields->m_initialPool.clear();
+        for (auto* obj : CCArrayExt<GameObject*>(m_objects)) {
+            if (!obj || obj->m_objectID <= 0) continue;
+            if (obj->m_objectID == 31 || obj->m_isTrigger) continue;
+            const char* frame = ObjectToolbox::sharedState()->intKeyToFrame(obj->m_objectID);
+            if (!frame || !CCSpriteFrameCache::sharedSpriteFrameCache()->spriteFrameByName(frame)) {
+                continue;
+            }
+            auto& list = m_fields->m_groupedObjects[obj->m_objectID];
+            if (list.empty()) {
+                m_fields->m_initialPool.push_back(obj->m_objectID);
+            }
+            list.push_back(obj);
         }
-        return true;
+        if (m_fields->m_initialPool.size() > 20) {
+            static std::mt19937 rng(std::random_device{}());
+            std::shuffle(m_fields->m_initialPool.begin(), m_fields->m_initialPool.end(), rng);
+            m_fields->m_initialPool.resize(20);
+        }
+        if (m_uiLayer) {
+            auto winSize = CCDirector::sharedDirector()->getWinSize();
+            auto wheel = ObjectWheelNode::create(m_fields->m_initialPool, [this](int objID) {
+                this->deleteObjectsByID(objID);
+            });
+            wheel->setPosition({ winSize.width - 75.f, winSize.height * 0.5f });
+            m_uiLayer->addChild(wheel, 100);
+            m_fields->m_wheel = wheel;
+        }
     }
-};
-class $modify(HueSprite, CCSprite) {
-    void draw() {
-        if (m_pShaderProgram == s_hueShader && s_hueLoc != -1) {
-            ccGLUseProgram(s_hueShader->getProgram());
-            glUniform1f(s_hueLoc, getHueForNode(this));
+    void deleteObjectsByID(int objID) {
+        auto it = m_fields->m_groupedObjects.find(objID);
+        if (it == m_fields->m_groupedObjects.end()) return;
+        for (auto* obj : it->second) {
+            if (!obj) continue;
+            this->removeObjectFromSection(obj);
+            obj->setVisible(false);
+            obj->m_isDisabled = true;
+            obj->m_isDisabled2 = true;
         }
-        CCSprite::draw();
+        FMODAudioEngine::sharedEngine()->playEffect("explode_11.ogg");
+    }
+    void resetLevel() {
+        PlayLayer::resetLevel();
+        for (auto& [id, list] : m_fields->m_groupedObjects) {
+            for (auto* obj : list) {
+                if (!obj) continue;
+                obj->setVisible(true);
+                obj->m_isDisabled = false;
+                obj->m_isDisabled2 = false;
+            }
+        }
+        if (m_fields->m_wheel) {
+            m_fields->m_wheel->resetPool(m_fields->m_initialPool);
+        }
     }
 };
