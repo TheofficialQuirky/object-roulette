@@ -75,8 +75,7 @@ protected:
     int m_lastRemovedID = -1;
     std::function<void(int)> m_onDeleteObject;
     std::function<void()> m_onTickCheckpoints;
-    static constexpr float SPIN_SECONDS = 4.4f;
-    static constexpr float HOLD_SECONDS = 0.6f;
+    static constexpr float SPIN_SECONDS = 5.0f;
     static constexpr float SLOT_WIDTH = 44.0f;
     static constexpr float BOX_WIDTH = 176.0f;
     static constexpr float BOX_HEIGHT = 44.0f;
@@ -141,7 +140,7 @@ public:
                 maxDim = std::max(sprite->getContentWidth(), sprite->getContentHeight());
             }
             if (maxDim > 0.f) {
-                sprite->setScale(targetVisualPx / maxDim);
+                sprite->setScale(std::max(0.2f, targetVisualPx / maxDim));
             }
             sprite->setPosition({ 0.f, 0.f });
             cell->addChild(sprite, 1);
@@ -153,7 +152,7 @@ public:
             auto rect = preview->getObjectRect();
             float maxDim = std::max(rect.size.width, rect.size.height);
             if (maxDim <= 0.f) maxDim = 30.f;
-            preview->setScale(targetVisualPx / maxDim);
+            preview->setScale(std::max(0.2f, targetVisualPx / maxDim));
             preview->setPosition({ 0.f, 0.f });
             cell->addChild(preview, 1);
         }
@@ -173,7 +172,7 @@ public:
         float labelWidth = m_statusLabel->getScaledContentWidth();
         float totalWidth = labelWidth + 24.f;
         m_statusLabel->setPosition({ -totalWidth * 0.5f + labelWidth * 0.5f, BOX_HEIGHT * 0.5f + 22.f });
-        auto* miniIcon = createSlotNode(objID, 18.f);
+        auto* miniIcon = createSlotNode(objID, 16.f);
         miniIcon->setPosition({ totalWidth * 0.5f - 9.f, 0.f });
         m_removedIconHolder->addChild(miniIcon);
         m_statusLabel->stopAllActions();
@@ -219,34 +218,30 @@ public:
         m_pendingWinnerIndex = static_cast<int>(dist(rng));
         m_pendingWinnerID = m_pool[m_pendingWinnerIndex].objectID;
         int n = static_cast<int>(m_pool.size());
-        int fullCycles = std::max(3, 24 / std::max(1, n));
-        int targetSlot = fullCycles * n + m_pendingWinnerIndex;
+        int targetSlot = 24;
+        int startOffset = ((m_pendingWinnerIndex - targetSlot) % n + n) % n;
         m_strip->stopAllActions();
         m_strip->removeAllChildren();
         m_strip->setPosition({ 0.f, 0.f });
         for (int s = -3; s <= targetSlot + 3; ++s) {
-            int idx = ((s % n) + n) % n;
-            auto* cell = createSlotNode(m_pool[idx].objectID, 28.f);
+            int idx = (((startOffset + s) % n) + n) % n;
+            auto* cell = createSlotNode(m_pool[idx].objectID, 26.f);
             cell->setPosition({ s * SLOT_WIDTH, 0.f });
             m_strip->addChild(cell);
         }
         float targetX = -targetSlot * SLOT_WIDTH;
-        auto moveAction = CCEaseExponentialOut::create(CCMoveTo::create(SPIN_SECONDS, { targetX, 0.f }));
-        auto snapAction = CCMoveTo::create(0.0f, { targetX, 0.f });
-        auto landCall = CCCallFunc::create(this, callfunc_selector(DeletionHudNode::onSpinLanded));
-        auto holdAction = CCDelayTime::create(HOLD_SECONDS);
+        auto moveAction = CCEaseOut::create(CCMoveTo::create(SPIN_SECONDS, { targetX, 0.f }), 3.2f);
         auto finishCall = CCCallFunc::create(this, callfunc_selector(DeletionHudNode::onSpinFinished));
-        m_strip->runAction(CCSequence::create(moveAction, snapAction, landCall, holdAction, finishCall, nullptr));
-    }
-    void onSpinLanded() {
-        if (m_pendingWinnerID > 0) {
-            if (m_onDeleteObject) {
-                m_onDeleteObject(m_pendingWinnerID);
-            }
-            updateRemovedBanner(m_pendingWinnerID);
-        }
+        m_strip->runAction(CCSequence::create(moveAction, finishCall, nullptr));
     }
     void onSpinFinished() {
+        int deletedID = m_pendingWinnerID;
+        if (deletedID > 0) {
+            if (m_onDeleteObject) {
+                m_onDeleteObject(deletedID);
+            }
+            updateRemovedBanner(deletedID);
+        }
         if (m_pendingWinnerIndex >= 0 && m_pendingWinnerIndex < static_cast<int>(m_pool.size())) {
             int nextStart = m_pendingWinnerIndex;
             m_pool.erase(m_pool.begin() + m_pendingWinnerIndex);
