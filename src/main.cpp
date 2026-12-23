@@ -16,13 +16,58 @@ struct CheckpointSnapshot {
     std::vector<int> deletedIDs;
     std::vector<WeightedObjectEntry> pool;
 };
+class ScissorBoxNode : public CCNode {
+protected:
+    float m_width = 176.0f;
+    float m_height = 44.0f;
+public:
+    static ScissorBoxNode* create(float w, float h) {
+        auto ret = new ScissorBoxNode();
+        if (ret && ret->init()) {
+            ret->m_width = w;
+            ret->m_height = h;
+            ret->autorelease();
+            return ret;
+        }
+        CC_SAFE_DELETE(ret);
+        return nullptr;
+    }
+    void visit() override {
+        if (!m_bVisible) return;
+        kmGLPushMatrix();
+        this->transform();
+        CCPoint bottomLeft = this->convertToWorldSpace({ -m_width * 0.5f, -m_height * 0.5f });
+        CCPoint topRight = this->convertToWorldSpace({ m_width * 0.5f, m_height * 0.5f });
+        auto* view = CCEGLView::sharedOpenGLView();
+        GLboolean wasScissor = glIsEnabled(GL_SCISSOR_TEST);
+        GLint prevBox[4];
+        if (wasScissor) {
+            glGetIntegerv(GL_SCISSOR_BOX, prevBox);
+        } else {
+            glEnable(GL_SCISSOR_TEST);
+        }
+        view->setScissorInPoints(
+            bottomLeft.x,
+            bottomLeft.y,
+            std::max(0.f, topRight.x - bottomLeft.x),
+            std::max(0.f, topRight.y - bottomLeft.y)
+        );
+        CCNode::visit();
+        if (wasScissor) {
+            glScissor(prevBox[0], prevBox[1], prevBox[2], prevBox[3]);
+        } else {
+            glDisable(GL_SCISSOR_TEST);
+        }
+        kmGLPopMatrix();
+    }
+};
 class DeletionHudNode : public CCNode {
 protected:
     std::vector<WeightedObjectEntry> m_initialPool;
     std::vector<WeightedObjectEntry> m_pool;
     CCLabelBMFont* m_statusLabel = nullptr;
     CCNode* m_removedIconHolder = nullptr;
-    CCClippingNode* m_clipper = nullptr;
+    ScissorBoxNode* m_clipper = nullptr;
     CCNode* m_strip = nullptr;
     bool m_isSpinning = false;
     int m_pendingWinnerIndex = -1;
@@ -53,15 +98,7 @@ public:
         bg->setOpacity(150);
         bg->setContentSize({ BOX_WIDTH + 8.f, BOX_HEIGHT + 8.f });
         this->addChild(bg, 1);
-        auto stencil = CCDrawNode::create();
-        CCPoint rect[4] = {
-            { -BOX_WIDTH * 0.5f, -BOX_HEIGHT * 0.5f },
-            { BOX_WIDTH * 0.5f, -BOX_HEIGHT * 0.5f },
-            { BOX_WIDTH * 0.5f, BOX_HEIGHT * 0.5f },
-            { -BOX_WIDTH * 0.5f, BOX_HEIGHT * 0.5f }
-        };
-        stencil->drawPolygon(rect, 4, { 1.f, 1.f, 1.f, 1.f }, 0, { 0, 0, 0, 0 });
-        m_clipper = CCClippingNode::create(stencil);
+        m_clipper = ScissorBoxNode::create(BOX_WIDTH, BOX_HEIGHT);
         this->addChild(m_clipper, 2);
         m_strip = CCNode::create();
         m_clipper->addChild(m_strip);
@@ -83,16 +120,37 @@ public:
         startSpin();
         return true;
     }
-    CCNode* createSlotNode(int objID, float targetMaxPx) {
+    static CCRect computeVisualBounds(CCNode* node) {
+        CCRect total = node->boundingBox();
+        if (total.size.width <= 0.f || total.size.height <= 0.f) {
+            total = CCRectMake(-15.f, -15.f, 30.f, 30.f);
+        }
+        for (auto* child : CCArrayExt<CCNode*>(node->getChildren())) {
+            if (!child || !child->isVisible()) continue;
+            CCRect cb = child->boundingBox();
+            if (cb.size.width <= 0.f || cb.size.height <= 0.f) continue;
+            float minX = std::min(total.getMinX(), cb.getMinX());
+            float minY = std::min(total.getMinY(), cb.getMinY());
+            float maxX = std::max(total.getMaxX(), cb.getMaxX());
+            float maxY = std::max(total.getMaxY(), cb.getMaxY());
+            total = CCRectMake(minX, minY, maxX - minX, maxY - minY);
+        }
+        return total;
+    }
+    CCNode* createSlotNode(int objID, float targetVisualPx) {
         auto cell = CCNode::create();
         if (auto* preview = GameObject::createWithKey(objID)) {
             preview->customSetup();
             preview->updateMainColor({ 255, 255, 255 });
             preview->updateSecondaryColor({ 255, 255, 255 });
-            float maxDim = std::max(preview->getContentWidth(), preview->getContentHeight());
-            if (maxDim > 0.f) {
-                preview->setScale(std::min(1.0f, targetMaxPx / maxDim));
-            }
+            preview->setPosition({ 0.f, 0.f });
+            preview->setScale(1.0f);
+            CCRect bounds = computeVisualBounds(preview);
+            float maxDim = std::max(bounds.size.width, bounds.size.height);
+            float scale = (maxDim > 0.f) ? (targetVisualPx / maxDim) : 1.0f;
+            scale = std::clamp(scale, 0.25f, 1.35f);
+            preview->setScale(scale);
+            preview->setPosition({ -bounds.getMidX() * scale, -bounds.getMidY() * scale });
             cell->addChild(preview, 1);
         }
         return cell;
@@ -109,7 +167,7 @@ public:
         m_statusLabel->setColor({ 255, 90, 90 });
         m_statusLabel->setString("REMOVED:");
         float labelWidth = m_statusLabel->getScaledContentWidth();
-        float totalWidth = labelWidth + 22.f;
+        float totalWidth = labelWidth + 24.f;
         m_statusLabel->setPosition({ -totalWidth * 0.5f + labelWidth * 0.5f, BOX_HEIGHT * 0.5f + 22.f });
         auto* miniIcon = createSlotNode(objID, 18.f);
         miniIcon->setPosition({ totalWidth * 0.5f - 9.f, 0.f });
@@ -162,7 +220,7 @@ public:
         m_strip->setPosition({ 0.f, 0.f });
         for (int s = -3; s <= targetSlot + 3; ++s) {
             int idx = ((s % n) + n) % n;
-            auto* cell = createSlotNode(m_pool[idx].objectID, 30.f);
+            auto* cell = createSlotNode(m_pool[idx].objectID, 28.f);
             cell->setPosition({ s * SLOT_WIDTH, 0.f });
             m_strip->addChild(cell);
         }
