@@ -70,6 +70,8 @@ protected:
     ScissorBoxNode* m_clipper = nullptr;
     CCNode* m_strip = nullptr;
     bool m_isSpinning = false;
+    float m_spinElapsed = 0.0f;
+    float m_spinTargetX = 0.0f;
     int m_pendingWinnerIndex = -1;
     int m_pendingWinnerID = -1;
     int m_lastRemovedID = -1;
@@ -183,10 +185,10 @@ public:
         return m_pool;
     }
     void restoreState(const std::vector<WeightedObjectEntry>& pool, int lastRemovedID) {
-        m_strip->stopAllActions();
         m_strip->removeAllChildren();
         m_strip->setPosition({ 0.f, 0.f });
         m_isSpinning = false;
+        m_spinElapsed = 0.0f;
         m_pendingWinnerIndex = -1;
         m_pendingWinnerID = -1;
         m_pool = pool;
@@ -208,6 +210,7 @@ public:
             return;
         }
         m_isSpinning = true;
+        m_spinElapsed = 0.0f;
         static std::mt19937 rng(std::random_device{}());
         std::vector<double> weights;
         weights.reserve(m_pool.size());
@@ -220,7 +223,6 @@ public:
         int n = static_cast<int>(m_pool.size());
         int targetSlot = 48;
         int startOffset = ((m_pendingWinnerIndex - targetSlot) % n + n) % n;
-        m_strip->stopAllActions();
         m_strip->removeAllChildren();
         m_strip->setPosition({ 0.f, 0.f });
         for (int s = -3; s <= targetSlot + 3; ++s) {
@@ -229,10 +231,7 @@ public:
             cell->setPosition({ s * SLOT_WIDTH, 0.f });
             m_strip->addChild(cell);
         }
-        float targetX = -targetSlot * SLOT_WIDTH;
-        auto moveAction = CCEaseOut::create(CCMoveTo::create(SPIN_SECONDS, { targetX, 0.f }), 2.0f);
-        auto finishCall = CCCallFunc::create(this, callfunc_selector(DeletionHudNode::onSpinFinished));
-        m_strip->runAction(CCSequence::create(moveAction, finishCall, nullptr));
+        m_spinTargetX = -targetSlot * SLOT_WIDTH;
     }
     void onSpinFinished() {
         int deletedID = m_pendingWinnerID;
@@ -280,7 +279,6 @@ public:
         if (lastDeleted != -1) {
             updateRemovedBanner(lastDeleted);
         }
-        m_strip->stopAllActions();
         m_isSpinning = false;
         m_pendingWinnerIndex = -1;
         m_pendingWinnerID = -1;
@@ -289,6 +287,15 @@ public:
     void update(float dt) override {
         if (m_onTickCheckpoints) {
             m_onTickCheckpoints();
+        }
+        if (!m_isSpinning) return;
+        m_spinElapsed += dt;
+        float t = std::min(1.0f, m_spinElapsed / SPIN_SECONDS);
+        float inv = 1.0f - t;
+        float eased = 1.0f - (inv * inv * inv * inv);
+        m_strip->setPositionX(m_spinTargetX * eased);
+        if (t >= 1.0f) {
+            onSpinFinished();
         }
     }
 };
