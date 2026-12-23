@@ -103,13 +103,14 @@ public:
         this->addChild(m_clipper, 2);
         m_strip = CCNode::create();
         m_clipper->addChild(m_strip);
-        auto pointer = CCSprite::createWithSpriteFrameName("edit_upBtn_001.png");
-        if (pointer) {
-            pointer->setRotation(180.f);
-            pointer->setScale(0.55f);
-            pointer->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 7.f });
-            this->addChild(pointer, 5);
-        }
+        auto pointer = CCDrawNode::create();
+        CCPoint tri[3] = {
+            { -6.f, BOX_HEIGHT * 0.5f + 11.f },
+            { 6.f, BOX_HEIGHT * 0.5f + 11.f },
+            { 0.f, BOX_HEIGHT * 0.5f + 2.f }
+        };
+        pointer->drawPolygon(tri, 3, { 1.f, 0.85f, 0.2f, 1.f }, 1.f, { 0.f, 0.f, 0.f, 0.8f });
+        this->addChild(pointer, 5);
         m_statusLabel = CCLabelBMFont::create("SPINNING...", "bigFont.fnt");
         m_statusLabel->setScale(0.42f);
         m_statusLabel->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 22.f });
@@ -129,6 +130,7 @@ public:
             sprite = CCSprite::createWithSpriteFrameName(frameName);
         }
         if (sprite) {
+            sprite->setAnchorPoint({ 0.5f, 0.5f });
             float maxDim = std::max(sprite->getContentWidth(), sprite->getContentHeight());
             if (maxDim > 0.f) {
                 sprite->setScale(targetVisualPx / maxDim);
@@ -139,6 +141,7 @@ public:
             preview->customSetup();
             preview->updateMainColor({ 255, 255, 255 });
             preview->updateSecondaryColor({ 255, 255, 255 });
+            preview->setAnchorPoint({ 0.5f, 0.5f });
             auto rect = preview->getObjectRect();
             float maxDim = std::max(rect.size.width, rect.size.height);
             if (maxDim <= 0.f) maxDim = 30.f;
