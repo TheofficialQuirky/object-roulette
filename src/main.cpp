@@ -232,7 +232,7 @@ public:
         }
         float targetX = -targetSlot * SLOT_WIDTH;
         auto moveAction = CCEaseExponentialOut::create(CCMoveTo::create(SPIN_SECONDS, { targetX, 0.f }));
-        auto snapAction = CCPlace::create({ targetX, 0.f });
+        auto snapAction = CCMoveTo::create(0.0f, { targetX, 0.f });
         auto landCall = CCCallFunc::create(this, callfunc_selector(DeletionHudNode::onSpinLanded));
         auto holdAction = CCDelayTime::create(HOLD_SECONDS);
         auto finishCall = CCCallFunc::create(this, callfunc_selector(DeletionHudNode::onSpinFinished));
