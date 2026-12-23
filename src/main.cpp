@@ -75,7 +75,8 @@ protected:
     int m_lastRemovedID = -1;
     std::function<void(int)> m_onDeleteObject;
     std::function<void()> m_onTickCheckpoints;
-    static constexpr float SPIN_SECONDS = 5.0f;
+    static constexpr float FAST_SECONDS = 2.0f;
+    static constexpr float SLOW_SECONDS = 3.0f;
     static constexpr float SLOT_WIDTH = 44.0f;
     static constexpr float BOX_WIDTH = 176.0f;
     static constexpr float BOX_HEIGHT = 44.0f;
@@ -218,7 +219,8 @@ public:
         m_pendingWinnerIndex = static_cast<int>(dist(rng));
         m_pendingWinnerID = m_pool[m_pendingWinnerIndex].objectID;
         int n = static_cast<int>(m_pool.size());
-        int targetSlot = 24;
+        int targetSlot = 56;
+        int midSlot = 44;
         int startOffset = ((m_pendingWinnerIndex - targetSlot) % n + n) % n;
         m_strip->stopAllActions();
         m_strip->removeAllChildren();
@@ -229,10 +231,12 @@ public:
             cell->setPosition({ s * SLOT_WIDTH, 0.f });
             m_strip->addChild(cell);
         }
+        float midX = -midSlot * SLOT_WIDTH;
         float targetX = -targetSlot * SLOT_WIDTH;
-        auto moveAction = CCEaseOut::create(CCMoveTo::create(SPIN_SECONDS, { targetX, 0.f }), 3.2f);
+        auto fastPhase = CCMoveTo::create(FAST_SECONDS, { midX, 0.f });
+        auto slowPhase = CCEaseOut::create(CCMoveTo::create(SLOW_SECONDS, { targetX, 0.f }), 2.8f);
         auto finishCall = CCCallFunc::create(this, callfunc_selector(DeletionHudNode::onSpinFinished));
-        m_strip->runAction(CCSequence::create(moveAction, finishCall, nullptr));
+        m_strip->runAction(CCSequence::create(fastPhase, slowPhase, finishCall, nullptr));
     }
     void onSpinFinished() {
         int deletedID = m_pendingWinnerID;
