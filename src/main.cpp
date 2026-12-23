@@ -15,24 +15,23 @@ struct CheckpointSnapshot {
     CCObject* checkpointPtr;
     std::vector<int> deletedIDs;
     std::vector<WeightedObjectEntry> pool;
-    float countdown;
 };
 class DeletionHudNode : public CCNode {
 protected:
     std::vector<WeightedObjectEntry> m_initialPool;
     std::vector<WeightedObjectEntry> m_pool;
-    CCLabelBMFont* m_timerLabel = nullptr;
+    CCLabelBMFont* m_statusLabel = nullptr;
+    CCNode* m_removedIconHolder = nullptr;
     CCClippingNode* m_clipper = nullptr;
     CCNode* m_strip = nullptr;
-    float m_countdown = 3.5f;
     bool m_isSpinning = false;
     int m_pendingWinnerIndex = -1;
+    int m_lastRemovedID = -1;
     std::function<void(int)> m_onDeleteObject;
     std::function<void()> m_onTickCheckpoints;
-    static constexpr float WAIT_SECONDS = 3.5f;
-    static constexpr float SPIN_SECONDS = 1.5f;
+    static constexpr float SPIN_SECONDS = 5.0f;
     static constexpr float SLOT_WIDTH = 44.0f;
-    static constexpr float BOX_WIDTH = 220.0f;
+    static constexpr float BOX_WIDTH = 176.0f;
     static constexpr float BOX_HEIGHT = 44.0f;
 public:
     static DeletionHudNode* create(const std::vector<WeightedObjectEntry>& pool, std::function<void(int)> onDelete, std::function<void()> onTickCheckpoints) {
@@ -73,73 +72,80 @@ public:
             pointer->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 7.f });
             this->addChild(pointer, 5);
         }
-        m_timerLabel = CCLabelBMFont::create("3.5s", "bigFont.fnt");
-        m_timerLabel->setScale(0.45f);
-        m_timerLabel->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 22.f });
-        this->addChild(m_timerLabel, 5);
-        rebuildIdleStrip();
+        m_statusLabel = CCLabelBMFont::create("SPINNING...", "bigFont.fnt");
+        m_statusLabel->setScale(0.42f);
+        m_statusLabel->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 22.f });
+        this->addChild(m_statusLabel, 5);
+        m_removedIconHolder = CCNode::create();
+        m_removedIconHolder->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 22.f });
+        this->addChild(m_removedIconHolder, 5);
         this->scheduleUpdate();
+        startSpin();
         return true;
     }
-    CCNode* createSlotNode(int objID, bool highlight) {
+    CCNode* createSlotNode(int objID, float targetMaxPx) {
         auto cell = CCNode::create();
-        if (highlight) {
-            auto flash = CCScale9Sprite::create("square02_001.png");
-            flash->setColor({ 255, 60, 60 });
-            flash->setOpacity(180);
-            flash->setContentSize({ SLOT_WIDTH - 4.f, BOX_HEIGHT - 4.f });
-            cell->addChild(flash, 0);
-        }
         if (auto* preview = GameObject::createWithKey(objID)) {
             preview->customSetup();
             preview->updateMainColor({ 255, 255, 255 });
             preview->updateSecondaryColor({ 255, 255, 255 });
             float maxDim = std::max(preview->getContentWidth(), preview->getContentHeight());
             if (maxDim > 0.f) {
-                preview->setScale(std::min(1.0f, 30.f / maxDim));
+                preview->setScale(std::min(1.0f, targetMaxPx / maxDim));
             }
             cell->addChild(preview, 1);
         }
         return cell;
     }
-    void rebuildIdleStrip() {
-        m_strip->stopAllActions();
-        m_strip->removeAllChildren();
-        m_strip->setPosition({ 0.f, 0.f });
-        if (m_pool.empty()) {
-            m_timerLabel->setString("EMPTY");
+    void updateRemovedBanner(int objID) {
+        m_lastRemovedID = objID;
+        m_removedIconHolder->removeAllChildren();
+        if (objID <= 0) {
+            m_statusLabel->setColor({ 255, 255, 255 });
+            m_statusLabel->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 22.f });
+            m_statusLabel->setString(m_pool.empty() ? "EMPTY" : "SPINNING...");
             return;
         }
-        int n = static_cast<int>(m_pool.size());
-        for (int offset = -3; offset <= 3; ++offset) {
-            int idx = ((offset % n) + n) % n;
-            auto* cell = createSlotNode(m_pool[idx].objectID, false);
-            cell->setPosition({ offset * SLOT_WIDTH, 0.f });
-            m_strip->addChild(cell);
-        }
+        m_statusLabel->setColor({ 255, 90, 90 });
+        m_statusLabel->setString("REMOVED:");
+        float labelWidth = m_statusLabel->getScaledContentWidth();
+        float totalWidth = labelWidth + 22.f;
+        m_statusLabel->setPosition({ -totalWidth * 0.5f + labelWidth * 0.5f, BOX_HEIGHT * 0.5f + 22.f });
+        auto* miniIcon = createSlotNode(objID, 18.f);
+        miniIcon->setPosition({ totalWidth * 0.5f - 9.f, 0.f });
+        m_removedIconHolder->addChild(miniIcon);
+        m_statusLabel->stopAllActions();
+        m_statusLabel->setScale(0.52f);
+        m_statusLabel->runAction(CCEaseBackOut::create(CCScaleTo::create(0.25f, 0.42f)));
     }
     const std::vector<WeightedObjectEntry>& getPool() const {
         return m_pool;
     }
-    float getCountdown() const {
-        return m_countdown;
-    }
-    void restoreState(const std::vector<WeightedObjectEntry>& pool, float countdown) {
+    void restoreState(const std::vector<WeightedObjectEntry>& pool, int lastRemovedID) {
         m_strip->stopAllActions();
+        m_strip->removeAllChildren();
+        m_strip->setPosition({ 0.f, 0.f });
         m_isSpinning = false;
         m_pendingWinnerIndex = -1;
         m_pool = pool;
-        m_countdown = countdown;
-        rebuildIdleStrip();
-        m_timerLabel->setString(m_pool.empty() ? "EMPTY" : fmt::format("{:.1f}s", m_countdown).c_str());
+        updateRemovedBanner(lastRemovedID);
+        if (!m_pool.empty()) {
+            startSpin();
+        }
     }
     void resetPool() {
-        restoreState(m_initialPool, WAIT_SECONDS);
+        restoreState(m_initialPool, -1);
     }
     void startSpin() {
-        if (m_isSpinning || m_pool.empty()) return;
+        if (m_isSpinning) return;
+        if (m_pool.empty()) {
+            m_strip->removeAllChildren();
+            if (m_lastRemovedID <= 0) {
+                m_statusLabel->setString("EMPTY");
+            }
+            return;
+        }
         m_isSpinning = true;
-        m_timerLabel->setString("ROLLING!");
         static std::mt19937 rng(std::random_device{}());
         std::vector<double> weights;
         weights.reserve(m_pool.size());
@@ -149,14 +155,14 @@ public:
         std::discrete_distribution<size_t> dist(weights.begin(), weights.end());
         m_pendingWinnerIndex = static_cast<int>(dist(rng));
         int n = static_cast<int>(m_pool.size());
-        int fullCycles = std::max(2, 18 / std::max(1, n));
+        int fullCycles = std::max(3, 24 / std::max(1, n));
         int targetSlot = fullCycles * n + m_pendingWinnerIndex;
         m_strip->stopAllActions();
         m_strip->removeAllChildren();
         m_strip->setPosition({ 0.f, 0.f });
         for (int s = -3; s <= targetSlot + 3; ++s) {
             int idx = ((s % n) + n) % n;
-            auto* cell = createSlotNode(m_pool[idx].objectID, false);
+            auto* cell = createSlotNode(m_pool[idx].objectID, 30.f);
             cell->setPosition({ s * SLOT_WIDTH, 0.f });
             m_strip->addChild(cell);
         }
@@ -166,8 +172,9 @@ public:
         m_strip->runAction(CCSequence::create(moveAction, finishCall, nullptr));
     }
     void onSpinFinished() {
+        int deletedID = -1;
         if (m_pendingWinnerIndex >= 0 && m_pendingWinnerIndex < static_cast<int>(m_pool.size())) {
-            int deletedID = m_pool[m_pendingWinnerIndex].objectID;
+            deletedID = m_pool[m_pendingWinnerIndex].objectID;
             if (m_onDeleteObject) {
                 m_onDeleteObject(deletedID);
             }
@@ -180,12 +187,15 @@ public:
         }
         m_pendingWinnerIndex = -1;
         m_isSpinning = false;
-        m_countdown = WAIT_SECONDS;
-        rebuildIdleStrip();
+        if (deletedID != -1) {
+            updateRemovedBanner(deletedID);
+        }
+        startSpin();
     }
     void deleteRandomObjects(int count) {
         if (m_pool.empty()) return;
         static std::mt19937 rng(std::random_device{}());
+        int lastDeleted = -1;
         for (int c = 0; c < count && !m_pool.empty(); ++c) {
             std::vector<double> weights;
             weights.reserve(m_pool.size());
@@ -194,9 +204,9 @@ public:
             }
             std::discrete_distribution<size_t> dist(weights.begin(), weights.end());
             size_t pickedIdx = dist(rng);
-            int deletedID = m_pool[pickedIdx].objectID;
+            lastDeleted = m_pool[pickedIdx].objectID;
             if (m_onDeleteObject) {
-                m_onDeleteObject(deletedID);
+                m_onDeleteObject(lastDeleted);
             }
             m_pool.erase(m_pool.begin() + pickedIdx);
             if (!m_pool.empty()) {
@@ -204,20 +214,17 @@ public:
                 std::rotate(m_pool.begin(), m_pool.begin() + rot, m_pool.end());
             }
         }
-        if (!m_isSpinning) {
-            rebuildIdleStrip();
+        if (lastDeleted != -1) {
+            updateRemovedBanner(lastDeleted);
         }
+        m_strip->stopAllActions();
+        m_isSpinning = false;
+        m_pendingWinnerIndex = -1;
+        startSpin();
     }
     void update(float dt) override {
         if (m_onTickCheckpoints) {
             m_onTickCheckpoints();
-        }
-        if (m_isSpinning || m_pool.empty()) return;
-        m_countdown -= dt;
-        if (m_countdown <= 0.0f) {
-            startSpin();
-        } else {
-            m_timerLabel->setString(fmt::format("{:.1f}s", m_countdown).c_str());
         }
     }
 };
@@ -279,8 +286,7 @@ class $modify(RoulettePlayLayer, PlayLayer) {
             m_fields->m_checkpointStack.push_back({
                 latestCP,
                 m_fields->m_deletedIDs,
-                m_fields->m_hud->getPool(),
-                m_fields->m_hud->getCountdown()
+                m_fields->m_hud->getPool()
             });
         }
         enforceDeletedObjects();
@@ -336,7 +342,8 @@ class $modify(RoulettePlayLayer, PlayLayer) {
             m_fields->m_deletedIDs = snap.deletedIDs;
             enforceDeletedObjects();
             if (m_fields->m_hud) {
-                m_fields->m_hud->restoreState(snap.pool, snap.countdown);
+                int lastID = snap.deletedIDs.empty() ? -1 : snap.deletedIDs.back();
+                m_fields->m_hud->restoreState(snap.pool, lastID);
             }
         } else {
             for (int objID : prevDeleted) {
