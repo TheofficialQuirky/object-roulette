@@ -94,9 +94,10 @@ public:
         m_pool = pool;
         m_onDeleteObject = std::move(onDelete);
         m_onTickCheckpoints = std::move(onTickCheckpoints);
-        auto bg = CCScale9Sprite::create("square02_001.png");
-        bg->setOpacity(150);
-        bg->setContentSize({ BOX_WIDTH + 8.f, BOX_HEIGHT + 8.f });
+        auto bg = CCLayerColor::create({ 0, 0, 0, 155 }, BOX_WIDTH + 8.f, BOX_HEIGHT + 8.f);
+        bg->ignoreAnchorPointForPosition(false);
+        bg->setAnchorPoint({ 0.5f, 0.5f });
+        bg->setPosition({ 0.f, 0.f });
         this->addChild(bg, 1);
         m_clipper = ScissorBoxNode::create(BOX_WIDTH, BOX_HEIGHT);
         this->addChild(m_clipper, 2);
@@ -120,37 +121,29 @@ public:
         startSpin();
         return true;
     }
-    static CCRect computeVisualBounds(CCNode* node) {
-        CCRect total = node->boundingBox();
-        if (total.size.width <= 0.f || total.size.height <= 0.f) {
-            total = CCRectMake(-15.f, -15.f, 30.f, 30.f);
-        }
-        for (auto* child : CCArrayExt<CCNode*>(node->getChildren())) {
-            if (!child || !child->isVisible()) continue;
-            CCRect cb = child->boundingBox();
-            if (cb.size.width <= 0.f || cb.size.height <= 0.f) continue;
-            float minX = std::min(total.getMinX(), cb.getMinX());
-            float minY = std::min(total.getMinY(), cb.getMinY());
-            float maxX = std::max(total.getMaxX(), cb.getMaxX());
-            float maxY = std::max(total.getMaxY(), cb.getMaxY());
-            total = CCRectMake(minX, minY, maxX - minX, maxY - minY);
-        }
-        return total;
-    }
     CCNode* createSlotNode(int objID, float targetVisualPx) {
         auto cell = CCNode::create();
-        if (auto* preview = GameObject::createWithKey(objID)) {
+        const char* frameName = ObjectToolbox::sharedState()->intKeyToFrame(objID);
+        CCSprite* sprite = nullptr;
+        if (frameName && CCSpriteFrameCache::sharedSpriteFrameCache()->spriteFrameByName(frameName)) {
+            sprite = CCSprite::createWithSpriteFrameName(frameName);
+        }
+        if (sprite) {
+            float maxDim = std::max(sprite->getContentWidth(), sprite->getContentHeight());
+            if (maxDim > 0.f) {
+                sprite->setScale(targetVisualPx / maxDim);
+            }
+            sprite->setPosition({ 0.f, 0.f });
+            cell->addChild(sprite, 1);
+        } else if (auto* preview = GameObject::createWithKey(objID)) {
             preview->customSetup();
             preview->updateMainColor({ 255, 255, 255 });
             preview->updateSecondaryColor({ 255, 255, 255 });
+            auto rect = preview->getObjectRect();
+            float maxDim = std::max(rect.size.width, rect.size.height);
+            if (maxDim <= 0.f) maxDim = 30.f;
+            preview->setScale(targetVisualPx / maxDim);
             preview->setPosition({ 0.f, 0.f });
-            preview->setScale(1.0f);
-            CCRect bounds = computeVisualBounds(preview);
-            float maxDim = std::max(bounds.size.width, bounds.size.height);
-            float scale = (maxDim > 0.f) ? (targetVisualPx / maxDim) : 1.0f;
-            scale = std::clamp(scale, 0.25f, 1.35f);
-            preview->setScale(scale);
-            preview->setPosition({ -bounds.getMidX() * scale, -bounds.getMidY() * scale });
             cell->addChild(preview, 1);
         }
         return cell;
