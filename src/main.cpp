@@ -71,10 +71,12 @@ protected:
     CCNode* m_strip = nullptr;
     bool m_isSpinning = false;
     int m_pendingWinnerIndex = -1;
+    int m_pendingWinnerID = -1;
     int m_lastRemovedID = -1;
     std::function<void(int)> m_onDeleteObject;
     std::function<void()> m_onTickCheckpoints;
-    static constexpr float SPIN_SECONDS = 5.0f;
+    static constexpr float SPIN_SECONDS = 4.4f;
+    static constexpr float HOLD_SECONDS = 0.6f;
     static constexpr float SLOT_WIDTH = 44.0f;
     static constexpr float BOX_WIDTH = 176.0f;
     static constexpr float BOX_HEIGHT = 44.0f;
@@ -100,17 +102,19 @@ public:
         bg->setPosition({ 0.f, 0.f });
         this->addChild(bg, 1);
         m_clipper = ScissorBoxNode::create(BOX_WIDTH, BOX_HEIGHT);
+        m_clipper->setPosition({ 0.f, 0.f });
         this->addChild(m_clipper, 2);
         m_strip = CCNode::create();
+        m_strip->setPosition({ 0.f, 0.f });
         m_clipper->addChild(m_strip);
-        auto pointer = CCDrawNode::create();
-        CCPoint tri[3] = {
-            { -6.f, BOX_HEIGHT * 0.5f + 11.f },
-            { 6.f, BOX_HEIGHT * 0.5f + 11.f },
-            { 0.f, BOX_HEIGHT * 0.5f + 2.f }
-        };
-        pointer->drawPolygon(tri, 3, { 1.f, 0.85f, 0.2f, 1.f }, 1.f, { 0.f, 0.f, 0.f, 0.8f });
-        this->addChild(pointer, 5);
+        auto pointer = CCSprite::createWithSpriteFrameName("edit_upBtn_001.png");
+        if (pointer) {
+            pointer->setAnchorPoint({ 0.5f, 0.5f });
+            pointer->setRotation(180.f);
+            pointer->setScale(0.55f);
+            pointer->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 7.f });
+            this->addChild(pointer, 5);
+        }
         m_statusLabel = CCLabelBMFont::create("SPINNING...", "bigFont.fnt");
         m_statusLabel->setScale(0.42f);
         m_statusLabel->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 22.f });
@@ -131,7 +135,11 @@ public:
         }
         if (sprite) {
             sprite->setAnchorPoint({ 0.5f, 0.5f });
-            float maxDim = std::max(sprite->getContentWidth(), sprite->getContentHeight());
+            auto texSize = sprite->getTextureRect().size;
+            float maxDim = std::max(texSize.width, texSize.height);
+            if (maxDim <= 0.f) {
+                maxDim = std::max(sprite->getContentWidth(), sprite->getContentHeight());
+            }
             if (maxDim > 0.f) {
                 sprite->setScale(targetVisualPx / maxDim);
             }
@@ -181,6 +189,7 @@ public:
         m_strip->setPosition({ 0.f, 0.f });
         m_isSpinning = false;
         m_pendingWinnerIndex = -1;
+        m_pendingWinnerID = -1;
         m_pool = pool;
         updateRemovedBanner(lastRemovedID);
         if (!m_pool.empty()) {
@@ -208,6 +217,7 @@ public:
         }
         std::discrete_distribution<size_t> dist(weights.begin(), weights.end());
         m_pendingWinnerIndex = static_cast<int>(dist(rng));
+        m_pendingWinnerID = m_pool[m_pendingWinnerIndex].objectID;
         int n = static_cast<int>(m_pool.size());
         int fullCycles = std::max(3, 24 / std::max(1, n));
         int targetSlot = fullCycles * n + m_pendingWinnerIndex;
@@ -222,16 +232,22 @@ public:
         }
         float targetX = -targetSlot * SLOT_WIDTH;
         auto moveAction = CCEaseExponentialOut::create(CCMoveTo::create(SPIN_SECONDS, { targetX, 0.f }));
+        auto snapAction = CCPlace::create({ targetX, 0.f });
+        auto landCall = CCCallFunc::create(this, callfunc_selector(DeletionHudNode::onSpinLanded));
+        auto holdAction = CCDelayTime::create(HOLD_SECONDS);
         auto finishCall = CCCallFunc::create(this, callfunc_selector(DeletionHudNode::onSpinFinished));
-        m_strip->runAction(CCSequence::create(moveAction, finishCall, nullptr));
+        m_strip->runAction(CCSequence::create(moveAction, snapAction, landCall, holdAction, finishCall, nullptr));
+    }
+    void onSpinLanded() {
+        if (m_pendingWinnerID > 0) {
+            if (m_onDeleteObject) {
+                m_onDeleteObject(m_pendingWinnerID);
+            }
+            updateRemovedBanner(m_pendingWinnerID);
+        }
     }
     void onSpinFinished() {
-        int deletedID = -1;
         if (m_pendingWinnerIndex >= 0 && m_pendingWinnerIndex < static_cast<int>(m_pool.size())) {
-            deletedID = m_pool[m_pendingWinnerIndex].objectID;
-            if (m_onDeleteObject) {
-                m_onDeleteObject(deletedID);
-            }
             int nextStart = m_pendingWinnerIndex;
             m_pool.erase(m_pool.begin() + m_pendingWinnerIndex);
             if (!m_pool.empty()) {
@@ -240,10 +256,8 @@ public:
             }
         }
         m_pendingWinnerIndex = -1;
+        m_pendingWinnerID = -1;
         m_isSpinning = false;
-        if (deletedID != -1) {
-            updateRemovedBanner(deletedID);
-        }
         startSpin();
     }
     void deleteRandomObjects(int count) {
@@ -274,6 +288,7 @@ public:
         m_strip->stopAllActions();
         m_isSpinning = false;
         m_pendingWinnerIndex = -1;
+        m_pendingWinnerID = -1;
         startSpin();
     }
     void update(float dt) override {
