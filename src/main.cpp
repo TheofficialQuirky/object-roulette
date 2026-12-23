@@ -5,6 +5,7 @@
 #include <vector>
 #include <random>
 #include <algorithm>
+#include <cmath>
 using namespace geode::prelude;
 struct WeightedObjectEntry {
     int objectID;
@@ -21,11 +22,18 @@ protected:
     std::vector<WeightedObjectEntry> m_initialPool;
     std::vector<WeightedObjectEntry> m_pool;
     CCLabelBMFont* m_timerLabel = nullptr;
-    CCNode* m_alertContainer = nullptr;
-    float m_countdown = 5.0f;
+    CCClippingNode* m_clipper = nullptr;
+    CCNode* m_strip = nullptr;
+    float m_countdown = 3.5f;
+    bool m_isSpinning = false;
+    int m_pendingWinnerIndex = -1;
     std::function<void(int)> m_onDeleteObject;
     std::function<void()> m_onTickCheckpoints;
-    static constexpr float INTERVAL_SECONDS = 5.0f;
+    static constexpr float WAIT_SECONDS = 3.5f;
+    static constexpr float SPIN_SECONDS = 1.5f;
+    static constexpr float SLOT_WIDTH = 44.0f;
+    static constexpr float BOX_WIDTH = 220.0f;
+    static constexpr float BOX_HEIGHT = 44.0f;
 public:
     static DeletionHudNode* create(const std::vector<WeightedObjectEntry>& pool, std::function<void(int)> onDelete, std::function<void()> onTickCheckpoints) {
         auto ret = new DeletionHudNode();
@@ -42,16 +50,73 @@ public:
         m_pool = pool;
         m_onDeleteObject = std::move(onDelete);
         m_onTickCheckpoints = std::move(onTickCheckpoints);
-        m_timerLabel = CCLabelBMFont::create("5.0s", "bigFont.fnt");
-        m_timerLabel->setScale(0.55f);
-        m_timerLabel->setAnchorPoint({ 0.5f, 0.5f });
-        m_timerLabel->setPosition({ -35.f, 45.f });
-        this->addChild(m_timerLabel, 10);
-        m_alertContainer = CCNode::create();
-        m_alertContainer->setPosition({ -35.f, -5.f });
-        this->addChild(m_alertContainer, 10);
+        auto bg = CCScale9Sprite::create("square02_001.png");
+        bg->setOpacity(150);
+        bg->setContentSize({ BOX_WIDTH + 8.f, BOX_HEIGHT + 8.f });
+        this->addChild(bg, 1);
+        auto stencil = CCDrawNode::create();
+        CCPoint rect[4] = {
+            { -BOX_WIDTH * 0.5f, -BOX_HEIGHT * 0.5f },
+            { BOX_WIDTH * 0.5f, -BOX_HEIGHT * 0.5f },
+            { BOX_WIDTH * 0.5f, BOX_HEIGHT * 0.5f },
+            { -BOX_WIDTH * 0.5f, BOX_HEIGHT * 0.5f }
+        };
+        stencil->drawPolygon(rect, 4, { 1.f, 1.f, 1.f, 1.f }, 0, { 0, 0, 0, 0 });
+        m_clipper = CCClippingNode::create(stencil);
+        this->addChild(m_clipper, 2);
+        m_strip = CCNode::create();
+        m_clipper->addChild(m_strip);
+        auto pointer = CCSprite::createWithSpriteFrameName("edit_upBtn_001.png");
+        if (pointer) {
+            pointer->setRotation(180.f);
+            pointer->setScale(0.55f);
+            pointer->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 7.f });
+            this->addChild(pointer, 5);
+        }
+        m_timerLabel = CCLabelBMFont::create("3.5s", "bigFont.fnt");
+        m_timerLabel->setScale(0.45f);
+        m_timerLabel->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 22.f });
+        this->addChild(m_timerLabel, 5);
+        rebuildIdleStrip();
         this->scheduleUpdate();
         return true;
+    }
+    CCNode* createSlotNode(int objID, bool highlight) {
+        auto cell = CCNode::create();
+        if (highlight) {
+            auto flash = CCScale9Sprite::create("square02_001.png");
+            flash->setColor({ 255, 60, 60 });
+            flash->setOpacity(180);
+            flash->setContentSize({ SLOT_WIDTH - 4.f, BOX_HEIGHT - 4.f });
+            cell->addChild(flash, 0);
+        }
+        if (auto* preview = GameObject::createWithKey(objID)) {
+            preview->customSetup();
+            preview->updateMainColor({ 255, 255, 255 });
+            preview->updateSecondaryColor({ 255, 255, 255 });
+            float maxDim = std::max(preview->getContentWidth(), preview->getContentHeight());
+            if (maxDim > 0.f) {
+                preview->setScale(std::min(1.0f, 30.f / maxDim));
+            }
+            cell->addChild(preview, 1);
+        }
+        return cell;
+    }
+    void rebuildIdleStrip() {
+        m_strip->stopAllActions();
+        m_strip->removeAllChildren();
+        m_strip->setPosition({ 0.f, 0.f });
+        if (m_pool.empty()) {
+            m_timerLabel->setString("EMPTY");
+            return;
+        }
+        int n = static_cast<int>(m_pool.size());
+        for (int offset = -3; offset <= 3; ++offset) {
+            int idx = ((offset % n) + n) % n;
+            auto* cell = createSlotNode(m_pool[idx].objectID, false);
+            cell->setPosition({ offset * SLOT_WIDTH, 0.f });
+            m_strip->addChild(cell);
+        }
     }
     const std::vector<WeightedObjectEntry>& getPool() const {
         return m_pool;
@@ -60,52 +125,68 @@ public:
         return m_countdown;
     }
     void restoreState(const std::vector<WeightedObjectEntry>& pool, float countdown) {
+        m_strip->stopAllActions();
+        m_isSpinning = false;
+        m_pendingWinnerIndex = -1;
         m_pool = pool;
         m_countdown = countdown;
-        m_alertContainer->removeAllChildren();
+        rebuildIdleStrip();
         m_timerLabel->setString(m_pool.empty() ? "EMPTY" : fmt::format("{:.1f}s", m_countdown).c_str());
     }
     void resetPool() {
-        restoreState(m_initialPool, INTERVAL_SECONDS);
+        restoreState(m_initialPool, WAIT_SECONDS);
     }
-    void showDeletedPreview(int objID) {
-        m_alertContainer->removeAllChildren();
-        m_alertContainer->stopAllActions();
-        m_alertContainer->setScale(1.0f);
-        auto bg = CCScale9Sprite::create("square02_001.png");
-        bg->setOpacity(150);
-        bg->setContentSize({ 74.f, 74.f });
-        m_alertContainer->addChild(bg);
-        auto label = CCLabelBMFont::create("DELETED", "bigFont.fnt");
-        label->setColor({ 255, 80, 80 });
-        label->setScale(0.32f);
-        label->setPosition({ 0.f, 25.f });
-        m_alertContainer->addChild(label, 2);
-        if (auto* preview = GameObject::createWithKey(objID)) {
-            preview->customSetup();
-            preview->updateMainColor({ 255, 255, 255 });
-            preview->updateSecondaryColor({ 255, 255, 255 });
-            preview->setPosition({ 0.f, -6.f });
-            float maxDim = std::max(preview->getContentWidth(), preview->getContentHeight());
-            if (maxDim > 0.f) {
-                preview->setScale(std::min(1.1f, 36.f / maxDim));
-            }
-            m_alertContainer->addChild(preview, 2);
+    void startSpin() {
+        if (m_isSpinning || m_pool.empty()) return;
+        m_isSpinning = true;
+        m_timerLabel->setString("ROLLING!");
+        static std::mt19937 rng(std::random_device{}());
+        std::vector<double> weights;
+        weights.reserve(m_pool.size());
+        for (const auto& entry : m_pool) {
+            weights.push_back(entry.weight);
         }
-        m_alertContainer->setScale(0.2f);
-        m_alertContainer->runAction(CCSequence::create(
-            CCEaseBackOut::create(CCScaleTo::create(0.25f, 1.0f)),
-            CCDelayTime::create(1.8f),
-            CCEaseIn::create(CCScaleTo::create(0.2f, 0.0f), 2.0f),
-            CCCallFunc::create(m_alertContainer, callfunc_selector(CCNode::removeAllChildren)),
-            nullptr
-        ));
+        std::discrete_distribution<size_t> dist(weights.begin(), weights.end());
+        m_pendingWinnerIndex = static_cast<int>(dist(rng));
+        int n = static_cast<int>(m_pool.size());
+        int fullCycles = std::max(2, 18 / std::max(1, n));
+        int targetSlot = fullCycles * n + m_pendingWinnerIndex;
+        m_strip->stopAllActions();
+        m_strip->removeAllChildren();
+        m_strip->setPosition({ 0.f, 0.f });
+        for (int s = -3; s <= targetSlot + 3; ++s) {
+            int idx = ((s % n) + n) % n;
+            auto* cell = createSlotNode(m_pool[idx].objectID, false);
+            cell->setPosition({ s * SLOT_WIDTH, 0.f });
+            m_strip->addChild(cell);
+        }
+        float targetX = -targetSlot * SLOT_WIDTH;
+        auto moveAction = CCEaseExponentialOut::create(CCMoveTo::create(SPIN_SECONDS, { targetX, 0.f }));
+        auto finishCall = CCCallFunc::create(this, callfunc_selector(DeletionHudNode::onSpinFinished));
+        m_strip->runAction(CCSequence::create(moveAction, finishCall, nullptr));
+    }
+    void onSpinFinished() {
+        if (m_pendingWinnerIndex >= 0 && m_pendingWinnerIndex < static_cast<int>(m_pool.size())) {
+            int deletedID = m_pool[m_pendingWinnerIndex].objectID;
+            if (m_onDeleteObject) {
+                m_onDeleteObject(deletedID);
+            }
+            int nextStart = m_pendingWinnerIndex;
+            m_pool.erase(m_pool.begin() + m_pendingWinnerIndex);
+            if (!m_pool.empty()) {
+                nextStart %= static_cast<int>(m_pool.size());
+                std::rotate(m_pool.begin(), m_pool.begin() + nextStart, m_pool.end());
+            }
+        }
+        m_pendingWinnerIndex = -1;
+        m_isSpinning = false;
+        m_countdown = WAIT_SECONDS;
+        rebuildIdleStrip();
     }
     void deleteRandomObjects(int count) {
         if (m_pool.empty()) return;
         static std::mt19937 rng(std::random_device{}());
-        int lastDeletedID = -1;
-        for (int n = 0; n < count && !m_pool.empty(); ++n) {
+        for (int c = 0; c < count && !m_pool.empty(); ++c) {
             std::vector<double> weights;
             weights.reserve(m_pool.size());
             for (const auto& entry : m_pool) {
@@ -113,28 +194,28 @@ public:
             }
             std::discrete_distribution<size_t> dist(weights.begin(), weights.end());
             size_t pickedIdx = dist(rng);
-            lastDeletedID = m_pool[pickedIdx].objectID;
+            int deletedID = m_pool[pickedIdx].objectID;
             if (m_onDeleteObject) {
-                m_onDeleteObject(lastDeletedID);
+                m_onDeleteObject(deletedID);
             }
             m_pool.erase(m_pool.begin() + pickedIdx);
+            if (!m_pool.empty()) {
+                size_t rot = pickedIdx % m_pool.size();
+                std::rotate(m_pool.begin(), m_pool.begin() + rot, m_pool.end());
+            }
         }
-        if (lastDeletedID != -1) {
-            showDeletedPreview(lastDeletedID);
-        }
-        if (m_pool.empty()) {
-            m_timerLabel->setString("EMPTY");
+        if (!m_isSpinning) {
+            rebuildIdleStrip();
         }
     }
     void update(float dt) override {
         if (m_onTickCheckpoints) {
             m_onTickCheckpoints();
         }
-        if (m_pool.empty()) return;
+        if (m_isSpinning || m_pool.empty()) return;
         m_countdown -= dt;
         if (m_countdown <= 0.0f) {
-            m_countdown = INTERVAL_SECONDS;
-            deleteRandomObjects(1);
+            startSpin();
         } else {
             m_timerLabel->setString(fmt::format("{:.1f}s", m_countdown).c_str());
         }
@@ -230,7 +311,7 @@ class $modify(RoulettePlayLayer, PlayLayer) {
                     this->syncCheckpoints();
                 }
             );
-            hud->setPosition({ winSize.width - 18.f, winSize.height * 0.5f });
+            hud->setPosition({ winSize.width * 0.5f, 34.f });
             m_uiLayer->addChild(hud, 100);
             m_fields->m_hud = hud;
         }
