@@ -239,9 +239,9 @@ public:
     }
     void playTick(float progress) {
         static std::mt19937 rng(std::random_device{}());
-        std::uniform_real_distribution<float> jitter(-0.035f, 0.035f);
-        float pitch = 0.94f + (progress * 0.12f) + jitter(rng);
-        FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg", 1.0f, pitch, 0.32f);
+        std::uniform_real_distribution<float> jitter(-0.10f, 0.10f);
+        float pitch = 0.75f + (progress * 0.60f) + jitter(rng);
+        FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg", 1.0f, pitch, 0.35f);
         if (m_pointer) {
             m_pointer->stopAllActions();
             m_pointer->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 4.f });
@@ -419,7 +419,7 @@ class $modify(RoulettePlayLayer, PlayLayer) {
         if (m_fields->m_groupedObjects.find(objID) == m_fields->m_groupedObjects.end()) return;
         m_fields->m_deletedIDs.push_back(objID);
         setObjectsDeletedState(objID, true);
-        FMODAudioEngine::sharedEngine()->playEffect("chest08.ogg", 1.0f, 1.15f, 0.75f);
+        FMODAudioEngine::sharedEngine()->playEffect("crystal01.ogg", 1.0f, 1.0f, 1.0f);
     }
     void levelComplete() {
         m_isTestMode = true;
