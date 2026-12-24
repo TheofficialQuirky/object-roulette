@@ -67,11 +67,13 @@ protected:
     std::vector<WeightedObjectEntry> m_pool;
     CCLabelBMFont* m_statusLabel = nullptr;
     CCNode* m_removedIconHolder = nullptr;
+    CCSprite* m_pointer = nullptr;
     ScissorBoxNode* m_clipper = nullptr;
     CCNode* m_strip = nullptr;
     bool m_isSpinning = false;
     float m_spinElapsed = 0.0f;
     float m_spinTargetX = 0.0f;
+    int m_lastPassedSlot = 0;
     int m_pendingWinnerIndex = -1;
     int m_pendingWinnerID = -1;
     int m_lastRemovedID = -1;
@@ -108,13 +110,13 @@ public:
         m_strip = CCNode::create();
         m_strip->setPosition({ 0.f, 0.f });
         m_clipper->addChild(m_strip);
-        auto pointer = CCSprite::createWithSpriteFrameName("edit_upBtn_001.png");
-        if (pointer) {
-            pointer->setAnchorPoint({ 0.5f, 0.5f });
-            pointer->setRotation(180.f);
-            pointer->setScale(0.55f);
-            pointer->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 7.f });
-            this->addChild(pointer, 5);
+        m_pointer = CCSprite::createWithSpriteFrameName("edit_upBtn_001.png");
+        if (m_pointer) {
+            m_pointer->setAnchorPoint({ 0.5f, 0.5f });
+            m_pointer->setRotation(180.f);
+            m_pointer->setScale(0.55f);
+            m_pointer->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 7.f });
+            this->addChild(m_pointer, 5);
         }
         m_statusLabel = CCLabelBMFont::create("SPINNING...", "bigFont.fnt");
         m_statusLabel->setScale(0.42f);
@@ -189,6 +191,7 @@ public:
         m_strip->setPosition({ 0.f, 0.f });
         m_isSpinning = false;
         m_spinElapsed = 0.0f;
+        m_lastPassedSlot = 0;
         m_pendingWinnerIndex = -1;
         m_pendingWinnerID = -1;
         m_pool = pool;
@@ -211,6 +214,7 @@ public:
         }
         m_isSpinning = true;
         m_spinElapsed = 0.0f;
+        m_lastPassedSlot = 0;
         static std::mt19937 rng(std::random_device{}());
         std::vector<double> weights;
         weights.reserve(m_pool.size());
@@ -232,6 +236,14 @@ public:
             m_strip->addChild(cell);
         }
         m_spinTargetX = -targetSlot * SLOT_WIDTH;
+    }
+    void playTick() {
+        FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg");
+        if (m_pointer) {
+            m_pointer->stopAllActions();
+            m_pointer->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 4.f });
+            m_pointer->runAction(CCMoveTo::create(0.08f, { 0.f, BOX_HEIGHT * 0.5f + 7.f }));
+        }
     }
     void onSpinFinished() {
         int deletedID = m_pendingWinnerID;
@@ -293,7 +305,13 @@ public:
         float t = std::min(1.0f, m_spinElapsed / SPIN_SECONDS);
         float inv = 1.0f - t;
         float eased = 1.0f - (inv * inv);
-        m_strip->setPositionX(m_spinTargetX * eased);
+        float newX = m_spinTargetX * eased;
+        m_strip->setPositionX(newX);
+        int currentSlot = static_cast<int>(std::floor((-newX + SLOT_WIDTH * 0.5f) / SLOT_WIDTH));
+        if (currentSlot > m_lastPassedSlot) {
+            m_lastPassedSlot = currentSlot;
+            playTick();
+        }
         if (t >= 1.0f) {
             onSpinFinished();
         }
