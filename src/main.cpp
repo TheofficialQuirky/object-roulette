@@ -237,8 +237,11 @@ public:
         }
         m_spinTargetX = -targetSlot * SLOT_WIDTH;
     }
-    void playTick() {
-        FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg");
+    void playTick(float progress) {
+        static std::mt19937 rng(std::random_device{}());
+        std::uniform_real_distribution<float> jitter(-0.035f, 0.035f);
+        float pitch = 0.94f + (progress * 0.12f) + jitter(rng);
+        FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg", 1.0f, pitch, 0.32f);
         if (m_pointer) {
             m_pointer->stopAllActions();
             m_pointer->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 4.f });
@@ -310,7 +313,7 @@ public:
         int currentSlot = static_cast<int>(std::floor((-newX + SLOT_WIDTH * 0.5f) / SLOT_WIDTH));
         if (currentSlot > m_lastPassedSlot) {
             m_lastPassedSlot = currentSlot;
-            playTick();
+            playTick(t);
         }
         if (t >= 1.0f) {
             onSpinFinished();
@@ -416,7 +419,7 @@ class $modify(RoulettePlayLayer, PlayLayer) {
         if (m_fields->m_groupedObjects.find(objID) == m_fields->m_groupedObjects.end()) return;
         m_fields->m_deletedIDs.push_back(objID);
         setObjectsDeletedState(objID, true);
-        FMODAudioEngine::sharedEngine()->playEffect("explode_11.ogg");
+        FMODAudioEngine::sharedEngine()->playEffect("chest08.ogg", 1.0f, 1.15f, 0.75f);
     }
     void levelComplete() {
         m_isTestMode = true;
