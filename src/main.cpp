@@ -221,7 +221,7 @@ public:
         m_pendingWinnerIndex = static_cast<int>(dist(rng));
         m_pendingWinnerID = m_pool[m_pendingWinnerIndex].objectID;
         int n = static_cast<int>(m_pool.size());
-        int targetSlot = 48;
+        int targetSlot = 36;
         int startOffset = ((m_pendingWinnerIndex - targetSlot) % n + n) % n;
         m_strip->removeAllChildren();
         m_strip->setPosition({ 0.f, 0.f });
@@ -292,7 +292,7 @@ public:
         m_spinElapsed += dt;
         float t = std::min(1.0f, m_spinElapsed / SPIN_SECONDS);
         float inv = 1.0f - t;
-        float eased = 1.0f - (inv * inv * inv * inv);
+        float eased = 1.0f - (inv * inv);
         m_strip->setPositionX(m_spinTargetX * eased);
         if (t >= 1.0f) {
             onSpinFinished();
@@ -364,6 +364,7 @@ class $modify(RoulettePlayLayer, PlayLayer) {
     }
     void setupHasCompleted() {
         PlayLayer::setupHasCompleted();
+        m_isTestMode = true;
         m_fields->m_groupedObjects.clear();
         m_fields->m_checkpointStack.clear();
         m_fields->m_deletedIDs.clear();
@@ -399,9 +400,14 @@ class $modify(RoulettePlayLayer, PlayLayer) {
         setObjectsDeletedState(objID, true);
         FMODAudioEngine::sharedEngine()->playEffect("explode_11.ogg");
     }
+    void levelComplete() {
+        m_isTestMode = true;
+        PlayLayer::levelComplete();
+    }
     void resetLevel() {
         std::vector<int> prevDeleted = m_fields->m_deletedIDs;
         PlayLayer::resetLevel();
+        m_isTestMode = true;
         if (m_checkpointArray && m_checkpointArray->count() > 0 && !m_fields->m_checkpointStack.empty()) {
             const auto& snap = m_fields->m_checkpointStack.back();
             std::unordered_set<int> keepDeleted(snap.deletedIDs.begin(), snap.deletedIDs.end());
