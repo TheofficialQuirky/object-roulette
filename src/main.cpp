@@ -419,7 +419,7 @@ class $modify(RoulettePlayLayer, PlayLayer) {
         if (m_fields->m_groupedObjects.find(objID) == m_fields->m_groupedObjects.end()) return;
         m_fields->m_deletedIDs.push_back(objID);
         setObjectsDeletedState(objID, true);
-        FMODAudioEngine::sharedEngine()->playEffect("door02.ogg", 0.75f, 0.0f, 1.0f);
+        FMODAudioEngine::sharedEngine()->playEffect("explode_11.ogg", 1.45f, 0.0f, 1.0f);
     }
     void levelComplete() {
         m_isTestMode = true;
