@@ -88,13 +88,14 @@ protected:
 		if (m_inFlight || m_videoId.empty()) return;
 		m_inFlight = true;
 		std::string url = fmt::format("https://youtube.com{}", m_videoId);
-		web::WebRequest req;
-		req.userAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
-		req.get(url).listen([this](web::WebResponse* res) {
+		async::spawn([this, url]() -> arc::Future<> {
+			web::WebRequest req;
+			req.userAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+			auto res = co_await req.get(url);
 			m_inFlight = false;
-			if (!res || !res->ok()) return;
-			auto bodyRes = res->string();
-			if (!bodyRes) return;
+			if (!res.ok()) co_return;
+			auto bodyRes = res.string();
+			if (!bodyRes) co_return;
 			const std::string& html = bodyRes.unwrap();
 			std::string key = extractBetween(html, "\"INNERTUBE_API_KEY\":\"", '"');
 			std::string cont = extractBetween(html, "\"continuation\":\"", '"');
@@ -117,17 +118,18 @@ protected:
 			}) },
 			{ "continuation", m_continuation }
 		});
-		web::WebRequest req;
-		req.userAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
-		req.bodyJSON(payload);
-		req.post(url).listen([this](web::WebResponse* res) {
+		async::spawn([this, url, payload = std::move(payload)]() mutable -> arc::Future<> {
+			web::WebRequest req;
+			req.userAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+			req.bodyJSON(payload);
+			auto res = co_await req.post(url);
 			m_inFlight = false;
-			if (!res || !res->ok()) {
+			if (!res.ok()) {
 				m_continuation.clear();
-				return;
+				co_return;
 			}
-			auto jsonRes = res->json();
-			if (!jsonRes) return;
+			auto jsonRes = res.json();
+			if (!jsonRes) co_return;
 			const auto& root = jsonRes.unwrap();
 			const auto& liveChatCont = root["continuationContents"]["liveChatContinuation"];
 			if (liveChatCont["continuations"].isArray()) {
@@ -142,7 +144,7 @@ protected:
 					}
 				}
 			}
-			if (!m_active || !liveChatCont["actions"].isArray()) return;
+			if (!m_active || !liveChatCont["actions"].isArray()) co_return;
 			for (const auto& act : liveChatCont["actions"].asArray().unwrap()) {
 				const auto& renderer = act["addChatItemAction"]["item"]["liveChatTextMessageRenderer"];
 				if (!renderer.isObject()) continue;
