@@ -105,8 +105,11 @@ protected:
     static constexpr float VOTE_CELL_H = 38.0f;
     static constexpr float VOTE_GAP = 4.0f;
 public:
+    static bool isPersistentEnabled() {
+        return Mod::get()->getSettingValue<bool>("persistent");
+    }
     static bool isChatVotesEnabled() {
-        return Mod::get()->getSettingValue<bool>("enable-chat-votes");
+        return isPersistentEnabled() && Mod::get()->getSettingValue<bool>("enable-chat-votes");
     }
     static int getVoteFrequency() {
         return std::max(1, static_cast<int>(Mod::get()->getSettingValue<int64_t>("chat-vote-frequency")));
@@ -741,6 +744,10 @@ class $modify(RoulettePlayLayer, PlayLayer) {
         std::vector<int> prevDeleted = m_fields->m_deletedIDs;
         PlayLayer::resetLevel();
         m_isTestMode = true;
+        if (DeletionHudNode::isPersistentEnabled()) {
+            enforceDeletedObjects();
+            return;
+        }
         if (m_checkpointArray && m_checkpointArray->count() > 0 && !m_fields->m_checkpointStack.empty()) {
             const auto& snap = m_fields->m_checkpointStack.back();
             std::unordered_set<int> keepDeleted(snap.deletedIDs.begin(), snap.deletedIDs.end());
