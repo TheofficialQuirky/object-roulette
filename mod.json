@@ -11,7 +11,7 @@
 	"version": "v1.0.0",
 	"developer": "theofficialquirky",
 	"description": "Deletes a random object every 15 seconds",
-	"repository": "https://github.com/theofficialquirky/object-roulette",
+	"repository": "https://github.com",
 	"tags": [
 		"joke"
 	],
@@ -24,14 +24,21 @@
 			"name": "Spin Duration (s)",
 			"description": "bleblebleb",
 			"default": 5.0,
-			"min": 1.0,
-			"max": 10.0
+			"min": 0.5,
+			"max": 30.0
+		},
+		"persistent": {
+			"type": "bool",
+			"name": "Persistent Deletions",
+			"description": "dleted object stay deletd even aftre die",
+			"default": true
 		},
 		"enable-chat-votes": {
 			"type": "bool",
 			"name": "Enable Chat Votes",
 			"description": "enable chat votes",
-			"default": false
+			"default": false,
+			"enable-if": "persistent"
 		},
 		"chat-vote-frequency": {
 			"type": "int",
@@ -40,7 +47,7 @@
 			"default": 10,
 			"min": 1,
 			"max": 10,
-			"enable-if": "enable-chat-votes"
+			"enable-if": "persistent && enable-chat-votes"
 		},
 		"chat-vote-duration": {
 			"type": "float",
@@ -49,7 +56,7 @@
 			"default": 15.0,
 			"min": 15.0,
 			"max": 30.0,
-			"enable-if": "enable-chat-votes"
+			"enable-if": "persistent && enable-chat-votes"
 		}
 	}
 }
