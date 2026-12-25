@@ -65,6 +65,7 @@ class DeletionHudNode : public CCNode {
 protected:
     std::vector<WeightedObjectEntry> m_initialPool;
     std::vector<WeightedObjectEntry> m_pool;
+    std::vector<CCNode*> m_stripCells;
     CCLabelBMFont* m_statusLabel = nullptr;
     CCNode* m_removedIconHolder = nullptr;
     CCSprite* m_pointer = nullptr;
@@ -99,7 +100,7 @@ public:
         m_pool = pool;
         m_onDeleteObject = std::move(onDelete);
         m_onTickCheckpoints = std::move(onTickCheckpoints);
-        auto bg = CCLayerColor::create({ 0, 0, 0, 155 }, BOX_WIDTH + 8.f, BOX_HEIGHT + 8.f);
+        auto bg = CCLayerColor::create({ 14, 14, 18, 200 }, BOX_WIDTH + 6.f, BOX_HEIGHT + 6.f);
         bg->ignoreAnchorPointForPosition(false);
         bg->setAnchorPoint({ 0.5f, 0.5f });
         bg->setPosition({ 0.f, 0.f });
@@ -109,28 +110,67 @@ public:
         this->addChild(m_clipper, 2);
         m_strip = CCNode::create();
         m_strip->setPosition({ 0.f, 0.f });
-        m_clipper->addChild(m_strip);
+        m_clipper->addChild(m_strip, 1);
+        auto leftFade = CCLayerGradient::create({ 10, 10, 14, 220 }, { 10, 10, 14, 0 }, { 1.f, 0.f });
+        leftFade->setContentSize({ 26.f, BOX_HEIGHT });
+        leftFade->setPosition({ -BOX_WIDTH * 0.5f, -BOX_HEIGHT * 0.5f });
+        m_clipper->addChild(leftFade, 3);
+        auto rightFade = CCLayerGradient::create({ 10, 10, 14, 220 }, { 10, 10, 14, 0 }, { -1.f, 0.f });
+        rightFade->setContentSize({ 26.f, BOX_HEIGHT });
+        rightFade->setPosition({ BOX_WIDTH * 0.5f - 26.f, -BOX_HEIGHT * 0.5f });
+        m_clipper->addChild(rightFade, 3);
+        auto frameNode = CCDrawNode::create();
+        float hw = BOX_WIDTH * 0.5f + 2.f;
+        float hh = BOX_HEIGHT * 0.5f + 2.f;
+        CCPoint border[4] = {
+            { -hw, -hh },
+            { hw, -hh },
+            { hw, hh },
+            { -hw, hh }
+        };
+        frameNode->drawPolygon(border, 4, { 0.f, 0.f, 0.f, 0.f }, 1.5f, { 1.f, 0.82f, 0.25f, 0.9f });
+        frameNode->drawSegment({ 0.f, -hh }, { 0.f, hh }, 1.0f, { 1.f, 0.35f, 0.35f, 0.75f });
+        this->addChild(frameNode, 4);
         m_pointer = CCSprite::createWithSpriteFrameName("edit_upBtn_001.png");
         if (m_pointer) {
             m_pointer->setAnchorPoint({ 0.5f, 0.5f });
             m_pointer->setRotation(180.f);
             m_pointer->setScale(0.55f);
-            m_pointer->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 7.f });
+            m_pointer->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 8.f });
             this->addChild(m_pointer, 5);
         }
         m_statusLabel = CCLabelBMFont::create("SPINNING...", "bigFont.fnt");
         m_statusLabel->setScale(0.42f);
-        m_statusLabel->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 22.f });
+        m_statusLabel->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 23.f });
         this->addChild(m_statusLabel, 5);
         m_removedIconHolder = CCNode::create();
-        m_removedIconHolder->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 22.f });
+        m_removedIconHolder->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 23.f });
         this->addChild(m_removedIconHolder, 5);
         this->scheduleUpdate();
         startSpin();
         return true;
     }
-    CCNode* createSlotNode(int objID, float targetVisualPx) {
+    CCNode* createSlotNode(int objID, float targetVisualPx, int tileParity) {
         auto cell = CCNode::create();
+        if (tileParity >= 0) {
+            auto tile = CCDrawNode::create();
+            float hw = SLOT_WIDTH * 0.5f;
+            float hh = BOX_HEIGHT * 0.5f;
+            CCPoint rect[4] = {
+                { -hw, -hh },
+                { hw, -hh },
+                { hw, hh },
+                { -hw, hh }
+            };
+            ccColor4F fill = (tileParity % 2 == 0)
+                ? ccColor4F{ 0.38f, 0.11f, 0.14f, 0.55f }
+                : ccColor4F{ 0.14f, 0.15f, 0.19f, 0.55f };
+            tile->drawPolygon(rect, 4, fill, 0.5f, { 1.f, 1.f, 1.f, 0.14f });
+            cell->addChild(tile, 0);
+        }
+        auto iconWrap = CCNode::create();
+        iconWrap->setTag(10);
+        cell->addChild(iconWrap, 1);
         const char* frameName = ObjectToolbox::sharedState()->intKeyToFrame(objID);
         CCSprite* sprite = nullptr;
         if (frameName && CCSpriteFrameCache::sharedSpriteFrameCache()->spriteFrameByName(frameName)) {
@@ -147,7 +187,7 @@ public:
                 sprite->setScale(std::max(0.2f, targetVisualPx / maxDim));
             }
             sprite->setPosition({ 0.f, 0.f });
-            cell->addChild(sprite, 1);
+            iconWrap->addChild(sprite, 1);
         } else if (auto* preview = GameObject::createWithKey(objID)) {
             preview->customSetup();
             preview->updateMainColor({ 255, 255, 255 });
@@ -158,7 +198,7 @@ public:
             if (maxDim <= 0.f) maxDim = 30.f;
             preview->setScale(std::max(0.2f, targetVisualPx / maxDim));
             preview->setPosition({ 0.f, 0.f });
-            cell->addChild(preview, 1);
+            iconWrap->addChild(preview, 1);
         }
         return cell;
     }
@@ -167,7 +207,7 @@ public:
         m_removedIconHolder->removeAllChildren();
         if (objID <= 0) {
             m_statusLabel->setColor({ 255, 255, 255 });
-            m_statusLabel->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 22.f });
+            m_statusLabel->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 23.f });
             m_statusLabel->setString(m_pool.empty() ? "EMPTY" : "SPINNING...");
             return;
         }
@@ -175,8 +215,8 @@ public:
         m_statusLabel->setString("REMOVED:");
         float labelWidth = m_statusLabel->getScaledContentWidth();
         float totalWidth = labelWidth + 24.f;
-        m_statusLabel->setPosition({ -totalWidth * 0.5f + labelWidth * 0.5f, BOX_HEIGHT * 0.5f + 22.f });
-        auto* miniIcon = createSlotNode(objID, 16.f);
+        m_statusLabel->setPosition({ -totalWidth * 0.5f + labelWidth * 0.5f, BOX_HEIGHT * 0.5f + 23.f });
+        auto* miniIcon = createSlotNode(objID, 16.f, -1);
         miniIcon->setPosition({ totalWidth * 0.5f - 9.f, 0.f });
         m_removedIconHolder->addChild(miniIcon);
         m_statusLabel->stopAllActions();
@@ -188,6 +228,7 @@ public:
     }
     void restoreState(const std::vector<WeightedObjectEntry>& pool, int lastRemovedID) {
         m_strip->removeAllChildren();
+        m_stripCells.clear();
         m_strip->setPosition({ 0.f, 0.f });
         m_isSpinning = false;
         m_spinElapsed = 0.0f;
@@ -207,6 +248,7 @@ public:
         if (m_isSpinning) return;
         if (m_pool.empty()) {
             m_strip->removeAllChildren();
+            m_stripCells.clear();
             if (m_lastRemovedID <= 0) {
                 m_statusLabel->setString("EMPTY");
             }
@@ -228,14 +270,27 @@ public:
         int targetSlot = 36;
         int startOffset = ((m_pendingWinnerIndex - targetSlot) % n + n) % n;
         m_strip->removeAllChildren();
+        m_stripCells.clear();
         m_strip->setPosition({ 0.f, 0.f });
         for (int s = -3; s <= targetSlot + 3; ++s) {
             int idx = (((startOffset + s) % n) + n) % n;
-            auto* cell = createSlotNode(m_pool[idx].objectID, 26.f);
+            int parity = ((s % 2) + 2) % 2;
+            auto* cell = createSlotNode(m_pool[idx].objectID, 25.f, parity);
             cell->setPosition({ s * SLOT_WIDTH, 0.f });
             m_strip->addChild(cell);
+            m_stripCells.push_back(cell);
         }
         m_spinTargetX = -targetSlot * SLOT_WIDTH;
+    }
+    void updateCenterSlotPop(float stripX) {
+        for (auto* cell : m_stripCells) {
+            if (!cell) continue;
+            auto* iconWrap = cell->getChildByTag(10);
+            if (!iconWrap) continue;
+            float distFromCenter = std::abs(cell->getPositionX() + stripX);
+            float factor = std::max(0.0f, 1.0f - (distFromCenter / SLOT_WIDTH));
+            iconWrap->setScale(1.0f + (0.20f * factor));
+        }
     }
     void playTick(float progress) {
         static std::mt19937 rng(std::random_device{}());
@@ -244,8 +299,8 @@ public:
         FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg", pitch, 0.0f, 0.35f);
         if (m_pointer) {
             m_pointer->stopAllActions();
-            m_pointer->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 4.f });
-            m_pointer->runAction(CCMoveTo::create(0.08f, { 0.f, BOX_HEIGHT * 0.5f + 7.f }));
+            m_pointer->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 5.f });
+            m_pointer->runAction(CCMoveTo::create(0.08f, { 0.f, BOX_HEIGHT * 0.5f + 8.f }));
         }
     }
     void onSpinFinished() {
@@ -310,6 +365,7 @@ public:
         float eased = 1.0f - (inv * inv);
         float newX = m_spinTargetX * eased;
         m_strip->setPositionX(newX);
+        updateCenterSlotPop(newX);
         int currentSlot = static_cast<int>(std::floor((-newX + SLOT_WIDTH * 0.5f) / SLOT_WIDTH));
         if (currentSlot > m_lastPassedSlot) {
             m_lastPassedSlot = currentSlot;
