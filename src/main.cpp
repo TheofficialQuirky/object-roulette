@@ -100,7 +100,7 @@ public:
         m_pool = pool;
         m_onDeleteObject = std::move(onDelete);
         m_onTickCheckpoints = std::move(onTickCheckpoints);
-        auto bg = CCLayerColor::create({ 14, 14, 18, 200 }, BOX_WIDTH + 6.f, BOX_HEIGHT + 6.f);
+        auto bg = CCLayerColor::create({ 0, 0, 0, 155 }, BOX_WIDTH + 6.f, BOX_HEIGHT + 6.f);
         bg->ignoreAnchorPointForPosition(false);
         bg->setAnchorPoint({ 0.5f, 0.5f });
         bg->setPosition({ 0.f, 0.f });
@@ -141,36 +141,8 @@ public:
         startSpin();
         return true;
     }
-    CCNode* createSlotNode(int objID, float targetVisualPx, int tileColorIdx) {
+    CCNode* createSlotNode(int objID, float targetVisualPx) {
         auto cell = CCNode::create();
-        if (tileColorIdx >= 0) {
-            auto tile = CCDrawNode::create();
-            float hw = SLOT_WIDTH * 0.5f;
-            float hh = BOX_HEIGHT * 0.5f;
-            CCPoint rect[4] = {
-                { -hw, -hh },
-                { hw, -hh },
-                { hw, hh },
-                { -hw, hh }
-            };
-            ccColor4F fill;
-            switch (tileColorIdx % 4) {
-                case 0:
-                    fill = { 0.78f, 0.16f, 0.20f, 0.65f };
-                    break;
-                case 1:
-                    fill = { 0.85f, 0.68f, 0.12f, 0.65f };
-                    break;
-                case 2:
-                    fill = { 0.16f, 0.68f, 0.28f, 0.65f };
-                    break;
-                default:
-                    fill = { 0.16f, 0.44f, 0.82f, 0.65f };
-                    break;
-            }
-            tile->drawPolygon(rect, 4, fill, 0.0f, { 0.f, 0.f, 0.f, 0.f });
-            cell->addChild(tile, 0);
-        }
         auto iconWrap = CCNode::create();
         iconWrap->setTag(10);
         cell->addChild(iconWrap, 1);
@@ -219,7 +191,7 @@ public:
         float labelWidth = m_statusLabel->getScaledContentWidth();
         float totalWidth = labelWidth + 24.f;
         m_statusLabel->setPosition({ -totalWidth * 0.5f + labelWidth * 0.5f, BOX_HEIGHT * 0.5f + 23.f });
-        auto* miniIcon = createSlotNode(objID, 16.f, -1);
+        auto* miniIcon = createSlotNode(objID, 16.f);
         miniIcon->setPosition({ totalWidth * 0.5f - 9.f, 0.f });
         m_removedIconHolder->addChild(miniIcon);
         m_statusLabel->stopAllActions();
@@ -277,8 +249,7 @@ public:
         m_strip->setPosition({ 0.f, 0.f });
         for (int s = -3; s <= targetSlot + 3; ++s) {
             int idx = (((startOffset + s) % n) + n) % n;
-            int colorIdx = ((s % 4) + 4) % 4;
-            auto* cell = createSlotNode(m_pool[idx].objectID, 25.f, colorIdx);
+            auto* cell = createSlotNode(m_pool[idx].objectID, 25.f);
             cell->setPosition({ s * SLOT_WIDTH, 0.f });
             m_strip->addChild(cell);
             m_stripCells.push_back(cell);
