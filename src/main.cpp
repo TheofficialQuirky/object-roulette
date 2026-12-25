@@ -109,10 +109,10 @@ public:
         return Mod::get()->getSettingValue<bool>("enable-chat-votes");
     }
     static int getVoteFrequency() {
-        return std::max(2, static_cast<int>(Mod::get()->getSettingValue<int64_t>("vote-frequency")));
+        return std::max(1, static_cast<int>(Mod::get()->getSettingValue<int64_t>("chat-vote-frequency")));
     }
     static float getConfiguredVoteDuration() {
-        return std::max(1.0f, static_cast<float>(Mod::get()->getSettingValue<double>("vote-duration")));
+        return std::max(1.0f, static_cast<float>(Mod::get()->getSettingValue<double>("chat-vote-duration")));
     }
     static float getConfiguredSpinDuration() {
         return std::max(0.2f, static_cast<float>(Mod::get()->getSettingValue<double>("spin-duration")));
@@ -165,6 +165,7 @@ public:
             m_spinnerContainer->addChild(m_pointer, 5);
         }
         m_voteContainer = CCNode::create();
+        m_voteContainer->setPosition({ 0.f, -130.f });
         m_voteContainer->setVisible(false);
         this->addChild(m_voteContainer, 2);
         m_statusLabel = CCLabelBMFont::create("SPINNING...", "bigFont.fnt");
@@ -180,6 +181,37 @@ public:
     }
     float getBannerY() const {
         return m_isVoting ? (VOTE_CELL_H + VOTE_GAP * 0.5f + 33.f) : (BOX_HEIGHT * 0.5f + 23.f);
+    }
+    void transitionPanels(bool showVote) {
+        m_spinnerContainer->stopAllActions();
+        m_voteContainer->stopAllActions();
+        if (showVote) {
+            m_spinnerContainer->runAction(CCSequence::create(
+                CCEaseIn::create(CCMoveTo::create(0.22f, { 0.f, -90.f }), 2.0f),
+                CCHide::create(),
+                nullptr
+            ));
+            m_voteContainer->setPosition({ 0.f, -130.f });
+            m_voteContainer->runAction(CCSequence::create(
+                CCDelayTime::create(0.12f),
+                CCShow::create(),
+                CCEaseBackOut::create(CCMoveTo::create(0.28f, { 0.f, 0.f })),
+                nullptr
+            ));
+        } else {
+            m_voteContainer->runAction(CCSequence::create(
+                CCEaseIn::create(CCMoveTo::create(0.22f, { 0.f, -130.f }), 2.0f),
+                CCHide::create(),
+                nullptr
+            ));
+            m_spinnerContainer->setPosition({ 0.f, -90.f });
+            m_spinnerContainer->runAction(CCSequence::create(
+                CCDelayTime::create(0.12f),
+                CCShow::create(),
+                CCEaseBackOut::create(CCMoveTo::create(0.28f, { 0.f, 0.f })),
+                nullptr
+            ));
+        }
     }
     CCNode* createSlotNode(int objID, float targetVisualPx) {
         auto cell = CCNode::create();
@@ -218,28 +250,33 @@ public:
         }
         return cell;
     }
-    void updateRemovedBanner(int objID) {
+    void updateRemovedBanner(int objID, bool animate) {
         m_lastRemovedID = objID;
         m_removedIconHolder->removeAllChildren();
         float bannerY = getBannerY();
+        m_statusLabel->stopAllActions();
+        m_removedIconHolder->stopAllActions();
         if (objID <= 0) {
             m_statusLabel->setColor({ 255, 255, 255 });
-            m_statusLabel->setPosition({ 0.f, bannerY });
             m_statusLabel->setString(m_pool.empty() ? "EMPTY" : "SPINNING...");
+            m_statusLabel->runAction(CCEaseOut::create(CCMoveTo::create(0.22f, { 0.f, bannerY }), 2.0f));
+            m_removedIconHolder->setPosition({ 0.f, bannerY });
             return;
         }
         m_statusLabel->setColor({ 255, 90, 90 });
         m_statusLabel->setString("REMOVED:");
         float labelWidth = m_statusLabel->getScaledContentWidth();
         float totalWidth = labelWidth + 24.f;
-        m_statusLabel->setPosition({ -totalWidth * 0.5f + labelWidth * 0.5f, bannerY });
-        m_removedIconHolder->setPosition({ 0.f, bannerY });
+        float targetLabelX = -totalWidth * 0.5f + labelWidth * 0.5f;
+        m_statusLabel->runAction(CCEaseOut::create(CCMoveTo::create(0.22f, { targetLabelX, bannerY }), 2.0f));
+        m_removedIconHolder->runAction(CCEaseOut::create(CCMoveTo::create(0.22f, { 0.f, bannerY }), 2.0f));
         auto* miniIcon = createSlotNode(objID, 16.f);
         miniIcon->setPosition({ totalWidth * 0.5f - 9.f, 0.f });
         m_removedIconHolder->addChild(miniIcon);
-        m_statusLabel->stopAllActions();
-        m_statusLabel->setScale(0.52f);
-        m_statusLabel->runAction(CCEaseBackOut::create(CCScaleTo::create(0.25f, 0.42f)));
+        if (animate) {
+            m_statusLabel->setScale(0.52f);
+            m_statusLabel->runAction(CCEaseBackOut::create(CCScaleTo::create(0.25f, 0.42f)));
+        }
     }
     const std::vector<WeightedObjectEntry>& getPool() const {
         return m_pool;
@@ -251,8 +288,12 @@ public:
         m_strip->removeAllChildren();
         m_stripCells.clear();
         m_strip->setPosition({ 0.f, 0.f });
+        m_spinnerContainer->stopAllActions();
+        m_voteContainer->stopAllActions();
         m_voteContainer->removeAllChildren();
+        m_voteContainer->setPosition({ 0.f, -130.f });
         m_voteContainer->setVisible(false);
+        m_spinnerContainer->setPosition({ 0.f, 0.f });
         m_spinnerContainer->setVisible(true);
         m_voteCandidates.clear();
         m_voteTimerLabel = nullptr;
@@ -265,21 +306,22 @@ public:
         m_pendingWinnerID = -1;
         m_eventCount = eventCount;
         m_pool = pool;
-        updateRemovedBanner(lastRemovedID);
+        updateRemovedBanner(lastRemovedID, false);
         if (!m_pool.empty()) {
-            startNextEvent();
+            startNextEvent(false);
         }
     }
     void resetPool() {
         restoreState(m_initialPool, -1, 0);
     }
-    void startNextEvent() {
+    void startNextEvent(bool animateSwap = true) {
         if (m_isSpinning || m_isVoting) return;
         if (m_pool.empty()) {
             m_strip->removeAllChildren();
             m_stripCells.clear();
             m_voteContainer->setVisible(false);
             m_spinnerContainer->setVisible(true);
+            m_spinnerContainer->setPosition({ 0.f, 0.f });
             if (m_lastRemovedID <= 0) {
                 m_statusLabel->setString("EMPTY");
             }
@@ -287,17 +329,23 @@ public:
         }
         int freq = getVoteFrequency();
         if (isChatVotesEnabled() && ((m_eventCount + 1) % freq == 0) && m_pool.size() > 1) {
-            startVoteRound();
+            startVoteRound(animateSwap);
         } else {
-            startSpin();
+            startSpin(animateSwap);
         }
     }
-    void startSpin() {
+    void startSpin(bool animateSwap = true) {
+        bool wasVoting = m_isVoting;
         m_isVoting = false;
         m_isSpinning = true;
-        m_voteContainer->setVisible(false);
-        m_spinnerContainer->setVisible(true);
-        updateRemovedBanner(m_lastRemovedID);
+        if (animateSwap && wasVoting) {
+            transitionPanels(false);
+        } else {
+            m_voteContainer->setVisible(false);
+            m_spinnerContainer->setVisible(true);
+            m_spinnerContainer->setPosition({ 0.f, 0.f });
+        }
+        updateRemovedBanner(m_lastRemovedID, false);
         m_spinElapsed = 0.0f;
         m_spinDuration = getConfiguredSpinDuration();
         m_lastPassedSlot = 0;
@@ -325,17 +373,22 @@ public:
         }
         m_spinTargetX = -targetSlot * SLOT_WIDTH;
     }
-    void startVoteRound() {
+    void startVoteRound(bool animateSwap = true) {
         m_isSpinning = false;
         m_isVoting = true;
         m_voteElapsed = 0.0f;
         m_voteDuration = getConfiguredVoteDuration();
         m_simVoteAccum = 0.0f;
-        m_spinnerContainer->setVisible(false);
         m_voteContainer->removeAllChildren();
-        m_voteContainer->setVisible(true);
         m_voteCandidates.clear();
-        updateRemovedBanner(m_lastRemovedID);
+        if (animateSwap) {
+            transitionPanels(true);
+        } else {
+            m_spinnerContainer->setVisible(false);
+            m_voteContainer->setVisible(true);
+            m_voteContainer->setPosition({ 0.f, 0.f });
+        }
+        updateRemovedBanner(m_lastRemovedID, false);
         static std::mt19937 rng(std::random_device{}());
         std::vector<WeightedObjectEntry> tempPool = m_pool;
         int choiceCount = std::min(VOTE_CHOICES, static_cast<int>(tempPool.size()));
@@ -469,16 +522,12 @@ public:
             );
         }
         m_eventCount += 1;
-        m_isVoting = false;
-        m_voteContainer->removeAllChildren();
-        m_voteContainer->setVisible(false);
-        m_spinnerContainer->setVisible(true);
         m_voteCandidates.clear();
         m_voteTimerLabel = nullptr;
         if (lastDeleted != -1) {
-            updateRemovedBanner(lastDeleted);
+            m_lastRemovedID = lastDeleted;
         }
-        startNextEvent();
+        startNextEvent(true);
     }
     void updateCenterSlotPop(float stripX) {
         for (auto* cell : m_stripCells) {
@@ -507,7 +556,7 @@ public:
             if (m_onDeleteObject) {
                 m_onDeleteObject(deletedID);
             }
-            updateRemovedBanner(deletedID);
+            updateRemovedBanner(deletedID, true);
         }
         if (m_pendingWinnerIndex >= 0 && m_pendingWinnerIndex < static_cast<int>(m_pool.size())) {
             int nextStart = m_pendingWinnerIndex;
@@ -521,7 +570,7 @@ public:
         m_pendingWinnerIndex = -1;
         m_pendingWinnerID = -1;
         m_isSpinning = false;
-        startNextEvent();
+        startNextEvent(true);
     }
     void update(float dt) override {
         if (m_onTickCheckpoints) {
