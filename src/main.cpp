@@ -128,8 +128,7 @@ public:
             { hw, hh },
             { -hw, hh }
         };
-        frameNode->drawPolygon(border, 4, { 0.f, 0.f, 0.f, 0.f }, 1.5f, { 1.f, 0.82f, 0.25f, 0.9f });
-        frameNode->drawSegment({ 0.f, -hh }, { 0.f, hh }, 1.0f, { 1.f, 0.35f, 0.35f, 0.75f });
+        frameNode->drawPolygon(border, 4, { 0.f, 0.f, 0.f, 0.f }, 1.5f, { 0.f, 0.f, 0.f, 1.f });
         this->addChild(frameNode, 4);
         m_pointer = CCSprite::createWithSpriteFrameName("edit_upBtn_001.png");
         if (m_pointer) {
@@ -165,7 +164,7 @@ public:
             ccColor4F fill = (tileParity % 2 == 0)
                 ? ccColor4F{ 0.38f, 0.11f, 0.14f, 0.55f }
                 : ccColor4F{ 0.14f, 0.15f, 0.19f, 0.55f };
-            tile->drawPolygon(rect, 4, fill, 0.5f, { 1.f, 1.f, 1.f, 0.14f });
+            tile->drawPolygon(rect, 4, fill, 0.0f, { 0.f, 0.f, 0.f, 0.f });
             cell->addChild(tile, 0);
         }
         auto iconWrap = CCNode::create();
