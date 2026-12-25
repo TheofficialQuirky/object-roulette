@@ -17,37 +17,39 @@
 	],
 	"dependencies": {
 		"geode.node-ids": ">=v1.23.3"
-	}
+	},
 	"settings": {
 		"spin-duration": {
-        	"type": "float",
-        	"name": "Spin Duration (s)",
-        	"description": "How many seconds each normal roulette spin takes.",
-        	"default": 5.0,
-        	"min": 0.5,
-        	"max": 30.0
-    	}
-    	"enable-chat-votes": {
-    		"type": "bool",
-       		"name": "Enable Chat Votes",
-        	"description": "enable chat votes",
-        	"default": true
-    	},
-    	"chat-vote-frequency": {
-        	"type": "int",
-        	"name": "Chat Vote Frequency",
-        	"description": "every _ events",
-        	"default": 10,
-        	"min": 1,
-        	"max": 10
-    	},
-    	"chat-vote-duration": {
-        	"type": "float",
-        	"name": "Chat Vote Duration (s)",
-        	"description": "chat vote duration",
-        	"default": 15.0,
-        	"min": 15.0,
-        	"max": 30.0
-    	},
+			"type": "float",
+			"name": "Spin Duration (s)",
+			"description": "bleblebleb",
+			"default": 5.0,
+			"min": 1.0,
+			"max": 10.0
+		},
+		"enable-chat-votes": {
+			"type": "bool",
+			"name": "Enable Chat Votes",
+			"description": "enable chat votes",
+			"default": false
+		},
+		"chat-vote-frequency": {
+			"type": "int",
+			"name": "Chat Vote Frequency",
+			"description": "every _ events",
+			"default": 10,
+			"min": 1,
+			"max": 10,
+			"enable-if": "enable-chat-votes"
+		},
+		"chat-vote-duration": {
+			"type": "float",
+			"name": "Chat Vote Duration (s)",
+			"description": "chat vote duration",
+			"default": 15.0,
+			"min": 15.0,
+			"max": 30.0,
+			"enable-if": "enable-chat-votes"
+		}
 	}
 }
