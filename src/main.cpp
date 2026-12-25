@@ -111,14 +111,6 @@ public:
         m_strip = CCNode::create();
         m_strip->setPosition({ 0.f, 0.f });
         m_clipper->addChild(m_strip, 1);
-        auto leftFade = CCLayerGradient::create({ 10, 10, 14, 220 }, { 10, 10, 14, 0 }, { 1.f, 0.f });
-        leftFade->setContentSize({ 26.f, BOX_HEIGHT });
-        leftFade->setPosition({ -BOX_WIDTH * 0.5f, -BOX_HEIGHT * 0.5f });
-        m_clipper->addChild(leftFade, 3);
-        auto rightFade = CCLayerGradient::create({ 10, 10, 14, 220 }, { 10, 10, 14, 0 }, { -1.f, 0.f });
-        rightFade->setContentSize({ 26.f, BOX_HEIGHT });
-        rightFade->setPosition({ BOX_WIDTH * 0.5f - 26.f, -BOX_HEIGHT * 0.5f });
-        m_clipper->addChild(rightFade, 3);
         auto frameNode = CCDrawNode::create();
         float hw = BOX_WIDTH * 0.5f + 2.f;
         float hh = BOX_HEIGHT * 0.5f + 2.f;
@@ -149,9 +141,9 @@ public:
         startSpin();
         return true;
     }
-    CCNode* createSlotNode(int objID, float targetVisualPx, int tileParity) {
+    CCNode* createSlotNode(int objID, float targetVisualPx, int tileColorIdx) {
         auto cell = CCNode::create();
-        if (tileParity >= 0) {
+        if (tileColorIdx >= 0) {
             auto tile = CCDrawNode::create();
             float hw = SLOT_WIDTH * 0.5f;
             float hh = BOX_HEIGHT * 0.5f;
@@ -161,9 +153,21 @@ public:
                 { hw, hh },
                 { -hw, hh }
             };
-            ccColor4F fill = (tileParity % 2 == 0)
-                ? ccColor4F{ 0.38f, 0.11f, 0.14f, 0.55f }
-                : ccColor4F{ 0.14f, 0.15f, 0.19f, 0.55f };
+            ccColor4F fill;
+            switch (tileColorIdx % 4) {
+                case 0:
+                    fill = { 0.78f, 0.16f, 0.20f, 0.65f };
+                    break;
+                case 1:
+                    fill = { 0.85f, 0.68f, 0.12f, 0.65f };
+                    break;
+                case 2:
+                    fill = { 0.16f, 0.68f, 0.28f, 0.65f };
+                    break;
+                default:
+                    fill = { 0.16f, 0.44f, 0.82f, 0.65f };
+                    break;
+            }
             tile->drawPolygon(rect, 4, fill, 0.0f, { 0.f, 0.f, 0.f, 0.f });
             cell->addChild(tile, 0);
         }
@@ -273,8 +277,8 @@ public:
         m_strip->setPosition({ 0.f, 0.f });
         for (int s = -3; s <= targetSlot + 3; ++s) {
             int idx = (((startOffset + s) % n) + n) % n;
-            int parity = ((s % 2) + 2) % 2;
-            auto* cell = createSlotNode(m_pool[idx].objectID, 25.f, parity);
+            int colorIdx = ((s % 4) + 4) % 4;
+            auto* cell = createSlotNode(m_pool[idx].objectID, 25.f, colorIdx);
             cell->setPosition({ s * SLOT_WIDTH, 0.f });
             m_strip->addChild(cell);
             m_stripCells.push_back(cell);
