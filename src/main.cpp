@@ -444,22 +444,28 @@ public:
         m_voteTimerLabel->setColor({ 255, 220, 80 });
         m_voteTimerLabel->setPosition({ 0.f, baseY + gridH * 0.5f + 9.f });
         m_voteContainer->addChild(m_voteTimerLabel, 4);
+        auto cellFrames = CCDrawNode::create();
+        m_voteContainer->addChild(cellFrames, 3);
+        float chw = VOTE_CELL_W * 0.5f;
+        float chh = VOTE_CELL_H * 0.5f;
         for (int i = 0; i < choiceCount; ++i) {
             int col = i % 5;
             int row = i / 5;
             float cx = (col - 2.0f) * (VOTE_CELL_W + VOTE_GAP);
             float cy = baseY + (0.5f - row) * (VOTE_CELL_H + VOTE_GAP) - 2.f;
-            auto cellBg = CCLayerColor::create({ 25, 25, 32, 200 }, VOTE_CELL_W, VOTE_CELL_H);
-            cellBg->ignoreAnchorPointForPosition(false);
-            cellBg->setAnchorPoint({ 0.5f, 0.5f });
-            cellBg->setPosition({ cx, cy });
-            m_voteContainer->addChild(cellBg, 3);
+            CCPoint cellRect[4] = {
+                { cx - chw, cy - chh },
+                { cx + chw, cy - chh },
+                { cx + chw, cy + chh },
+                { cx - chw, cy + chh }
+            };
+            cellFrames->drawPolygon(cellRect, 4, { 0.f, 0.f, 0.f, 0.0f }, 1.0f, { 1.f, 1.f, 1.f, 0.25f });
             int keyDigit = (i + 1) % 10;
             auto keyLabel = CCLabelBMFont::create(fmt::format("{}", keyDigit).c_str(), "bigFont.fnt");
             keyLabel->setScale(0.28f);
             keyLabel->setColor({ 200, 200, 210 });
             keyLabel->setAnchorPoint({ 0.f, 1.f });
-            keyLabel->setPosition({ cx - VOTE_CELL_W * 0.5f + 2.5f, cy + VOTE_CELL_H * 0.5f - 2.f });
+            keyLabel->setPosition({ cx - chw + 2.5f, cy + chh - 2.f });
             m_voteContainer->addChild(keyLabel, 5);
             auto* icon = createSlotNode(m_voteCandidates[i].objectID, 18.f);
             icon->setPosition({ cx, cy + 2.f });
@@ -467,7 +473,7 @@ public:
             auto countLabel = CCLabelBMFont::create("0", "bigFont.fnt");
             countLabel->setScale(0.27f);
             countLabel->setAnchorPoint({ 0.5f, 0.f });
-            countLabel->setPosition({ cx, cy - VOTE_CELL_H * 0.5f + 2.f });
+            countLabel->setPosition({ cx, cy - chh + 2.f });
             m_voteContainer->addChild(countLabel, 5);
             m_voteCandidates[i].countLabel = countLabel;
         }
