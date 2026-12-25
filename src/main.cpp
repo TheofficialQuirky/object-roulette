@@ -146,6 +146,7 @@ public:
         auto iconWrap = CCNode::create();
         iconWrap->setTag(10);
         cell->addChild(iconWrap, 1);
+        float maxAllowedScale = targetVisualPx / 28.0f;
         const char* frameName = ObjectToolbox::sharedState()->intKeyToFrame(objID);
         CCSprite* sprite = nullptr;
         if (frameName && CCSpriteFrameCache::sharedSpriteFrameCache()->spriteFrameByName(frameName)) {
@@ -159,7 +160,7 @@ public:
                 maxDim = std::max(sprite->getContentWidth(), sprite->getContentHeight());
             }
             if (maxDim > 0.f) {
-                sprite->setScale(std::max(0.2f, targetVisualPx / maxDim));
+                sprite->setScale(std::clamp(targetVisualPx / maxDim, 0.2f, maxAllowedScale));
             }
             sprite->setPosition({ 0.f, 0.f });
             iconWrap->addChild(sprite, 1);
@@ -171,7 +172,7 @@ public:
             auto rect = preview->getObjectRect();
             float maxDim = std::max(rect.size.width, rect.size.height);
             if (maxDim <= 0.f) maxDim = 30.f;
-            preview->setScale(std::max(0.2f, targetVisualPx / maxDim));
+            preview->setScale(std::clamp(targetVisualPx / maxDim, 0.2f, maxAllowedScale));
             preview->setPosition({ 0.f, 0.f });
             iconWrap->addChild(preview, 1);
         }
