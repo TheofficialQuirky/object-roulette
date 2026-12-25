@@ -1,5 +1,5 @@
 {
-	"geode": "6.1.0",
+	"geode": "6.2.0",
 	"gd": {
 		"win": "2.2091",
 		"android": "2.2091",
@@ -29,9 +29,9 @@
 		},
 		"persistent": {
 			"type": "bool",
-			"name": "Persistent Deletions",
-			"description": "dleted object stay deletd even aftre die",
-			"default": true
+			"name": "Persistent",
+			"description": "persistent",
+			"default": false
 		},
 		"enable-chat-votes": {
 			"type": "bool",
@@ -39,6 +39,13 @@
 			"description": "enable chat votes",
 			"default": false,
 			"enable-if": "persistent"
+		},
+		"youtube-stream-url": {
+			"type": "string",
+			"name": "YouTube Stream URL or ID",
+			"description": "youtuber",
+			"default": "",
+			"enable-if": "persistent && enable-chat-votes"
 		},
 		"chat-vote-frequency": {
 			"type": "int",
