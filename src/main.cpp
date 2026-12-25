@@ -619,13 +619,18 @@ public:
 		startNextEvent(true);
 	}
 	void update(float dt) override {
+		static auto lastFrameTime = std::chrono::steady_clock::now();
+		auto now = std::chrono::steady_clock::now();
+		float realDt = std::chrono::duration<float>(now - lastFrameTime).count();
+		lastFrameTime = now;
+		realDt = std::min(realDt, 0.1f);
 		if (m_onTickCheckpoints) m_onTickCheckpoints();
 		if (m_isVoting) {
-			m_voteElapsed += dt;
+			m_voteElapsed += realDt;
 			if (m_ytPoller.hasStreamConfigured()) {
-				m_ytPoller.update(dt);
+				m_ytPoller.update(realDt);
 			} else {
-				m_simVoteAccum += dt;
+				m_simVoteAccum += realDt;
 				if (m_simVoteAccum >= 0.35f && !m_voteCandidates.empty()) {
 					m_simVoteAccum = 0.0f;
 					std::uniform_int_distribution<int> dist(0, static_cast<int>(m_voteCandidates.size()) - 1);
@@ -639,7 +644,7 @@ public:
 			return;
 		}
 		if (!m_isSpinning) return;
-		m_spinElapsed += dt;
+		m_spinElapsed += realDt;
 		float t = std::min(1.0f, m_spinElapsed / m_spinDuration);
 		float inv = 1.0f - t;
 		float newX = m_spinTargetX * (1.0f - inv * inv);
