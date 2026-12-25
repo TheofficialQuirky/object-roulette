@@ -1,11 +1,15 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/PlayLayer.hpp>
+#include <Geode/utils/web.hpp>
+#include <matjson.hpp>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <string>
 #include <random>
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 using namespace geode::prelude;
 struct WeightedObjectEntry {
 	int objectID;
@@ -35,6 +39,179 @@ static int pickWeightedIndex(const std::vector<WeightedObjectEntry>& pool) {
 	std::discrete_distribution<size_t> dist(weights.begin(), weights.end());
 	return static_cast<int>(dist(sharedRng()));
 }
+class YouTubeChatPoller {
+protected:
+	std::string m_videoId;
+	std::string m_apiKey;
+	std::string m_continuation;
+	bool m_inFlight = false;
+	bool m_active = false;
+	float m_pollTimer = 0.0f;
+	std::unordered_set<std::string> m_seenMessageIds;
+	std::unordered_map<std::string, int> m_authorVotes;
+	std::function<void(int, int)> m_onVoteChanged;
+	static std::string extractVideoId(const std::string& input) {
+		std::string s = input;
+		while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.erase(s.begin());
+		while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.pop_back();
+		if (s.empty()) return "";
+		const char* markers[] = { "v=", "youtu.be/", "/live/", "/embed/", "/shorts/" };
+		for (const char* m : markers) {
+			size_t pos = s.find(m);
+			if (pos != std::string::npos) {
+				pos += std::strlen(m);
+				size_t end = s.find_first_of("&#?/ \t\r\n", pos);
+				return s.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
+			}
+		}
+		return s;
+	}
+	static std::string extractBetween(const std::string& text, const std::string& prefix, char endChar) {
+		size_t pos = text.find(prefix);
+		if (pos == std::string::npos) return "";
+		pos += prefix.size();
+		size_t end = text.find(endChar, pos);
+		if (end == std::string::npos) return "";
+		return text.substr(pos, end - pos);
+	}
+	static int parseVoteDigit(const std::string& msg) {
+		size_t i = 0;
+		while (i < msg.size() && std::isspace(static_cast<unsigned char>(msg[i]))) ++i;
+		if (i >= msg.size() || !std::isdigit(static_cast<unsigned char>(msg[i]))) return -1;
+		char digit = msg[i];
+		size_t j = i + 1;
+		while (j < msg.size() && std::isspace(static_cast<unsigned char>(msg[j]))) ++j;
+		if (j != msg.size()) return -1;
+		return (digit == '0') ? 9 : (digit - '1');
+	}
+	void fetchInitialSession() {
+		if (m_inFlight || m_videoId.empty()) return;
+		m_inFlight = true;
+		std::string url = fmt::format("https://youtube.com{}", m_videoId);
+		web::WebRequest req;
+		req.userAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+		req.get(url).listen([this](web::WebResponse* res) {
+			m_inFlight = false;
+			if (!res || !res->ok()) return;
+			auto bodyRes = res->string();
+			if (!bodyRes) return;
+			const std::string& html = bodyRes.unwrap();
+			std::string key = extractBetween(html, "\"INNERTUBE_API_KEY\":\"", '"');
+			std::string cont = extractBetween(html, "\"continuation\":\"", '"');
+			if (!key.empty() && !cont.empty()) {
+				m_apiKey = key;
+				m_continuation = cont;
+			}
+		});
+	}
+	void pollContinuation() {
+		if (m_inFlight || m_apiKey.empty() || m_continuation.empty()) return;
+		m_inFlight = true;
+		std::string url = fmt::format("https://youtube.com{}", m_apiKey);
+		matjson::Value payload = matjson::makeObject({
+			{ "context", matjson::makeObject({
+				{ "client", matjson::makeObject({
+					{ "clientName", "WEB" },
+					{ "clientVersion", "2.20260101.00.00" }
+				}) }
+			}) },
+			{ "continuation", m_continuation }
+		});
+		web::WebRequest req;
+		req.userAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+		req.bodyJSON(payload);
+		req.post(url).listen([this](web::WebResponse* res) {
+			m_inFlight = false;
+			if (!res || !res->ok()) {
+				m_continuation.clear();
+				return;
+			}
+			auto jsonRes = res->json();
+			if (!jsonRes) return;
+			const auto& root = jsonRes.unwrap();
+			const auto& liveChatCont = root["continuationContents"]["liveChatContinuation"];
+			if (liveChatCont["continuations"].isArray()) {
+				for (const auto& c : liveChatCont["continuations"].asArray().unwrap()) {
+					if (c["invalidationContinuationData"]["continuation"].isString()) {
+						m_continuation = c["invalidationContinuationData"]["continuation"].asString().unwrap();
+						break;
+					}
+					if (c["timedContinuationData"]["continuation"].isString()) {
+						m_continuation = c["timedContinuationData"]["continuation"].asString().unwrap();
+						break;
+					}
+				}
+			}
+			if (!m_active || !liveChatCont["actions"].isArray()) return;
+			for (const auto& act : liveChatCont["actions"].asArray().unwrap()) {
+				const auto& renderer = act["addChatItemAction"]["item"]["liveChatTextMessageRenderer"];
+				if (!renderer.isObject()) continue;
+				std::string msgId = renderer["id"].asString().unwrapOr("");
+				if (msgId.empty() || m_seenMessageIds.count(msgId)) continue;
+				m_seenMessageIds.insert(msgId);
+				std::string authorId = renderer["authorExternalChannelId"].asString().unwrapOr(msgId);
+				std::string text;
+				if (renderer["message"]["runs"].isArray()) {
+					for (const auto& run : renderer["message"]["runs"].asArray().unwrap()) {
+						if (run["text"].isString()) text += run["text"].asString().unwrap();
+					}
+				}
+				int choice = parseVoteDigit(text);
+				if (choice < 0) continue;
+				int prevChoice = -1;
+				auto it = m_authorVotes.find(authorId);
+				if (it != m_authorVotes.end()) {
+					if (it->second == choice) continue;
+					prevChoice = it->second;
+					it->second = choice;
+				} else {
+					m_authorVotes[authorId] = choice;
+				}
+				if (m_onVoteChanged) m_onVoteChanged(prevChoice, choice);
+			}
+		});
+	}
+public:
+	void setCallback(std::function<void(int, int)> cb) {
+		m_onVoteChanged = std::move(cb);
+	}
+	bool hasStreamConfigured() const {
+		return !extractVideoId(Mod::get()->getSettingValue<std::string>("youtube-stream-url")).empty();
+	}
+	void beginRound() {
+		m_active = true;
+		m_pollTimer = 0.0f;
+		m_authorVotes.clear();
+		std::string configuredId = extractVideoId(Mod::get()->getSettingValue<std::string>("youtube-stream-url"));
+		if (configuredId != m_videoId) {
+			m_videoId = configuredId;
+			m_apiKey.clear();
+			m_continuation.clear();
+			m_seenMessageIds.clear();
+		}
+		if (m_videoId.empty()) return;
+		if (m_continuation.empty()) {
+			fetchInitialSession();
+		} else {
+			pollContinuation();
+		}
+	}
+	void endRound() {
+		m_active = false;
+		m_authorVotes.clear();
+	}
+	void update(float dt) {
+		if (!m_active || m_videoId.empty()) return;
+		m_pollTimer += dt;
+		if (m_pollTimer < 1.5f) return;
+		m_pollTimer = 0.0f;
+		if (m_continuation.empty()) {
+			fetchInitialSession();
+		} else {
+			pollContinuation();
+		}
+	}
+};
 class DeletionHudNode : public CCNode {
 protected:
 	std::vector<WeightedObjectEntry> m_initialPool;
@@ -42,6 +219,7 @@ protected:
 	std::vector<CCNode*> m_stripCells;
 	std::vector<VoteCandidate> m_voteCandidates;
 	std::vector<int> m_lastRemovedIDs;
+	YouTubeChatPoller m_ytPoller;
 	CCNode* m_spinnerContainer = nullptr;
 	CCNode* m_voteContainer = nullptr;
 	CCLabelBMFont* m_statusLabel = nullptr;
@@ -102,6 +280,9 @@ public:
 		m_pool = pool;
 		m_onDeleteObject = std::move(onDelete);
 		m_onTickCheckpoints = std::move(onTickCheckpoints);
+		m_ytPoller.setCallback([this](int prevIdx, int newIdx) {
+			this->applyChatVoteChange(prevIdx, newIdx);
+		});
 		m_spinnerContainer = CCNode::create();
 		this->addChild(m_spinnerContainer, 1);
 		auto bg = CCLayerColor::create({ 0, 0, 0, 155 }, BOX_WIDTH + 6.f, BOX_HEIGHT + 6.f);
@@ -220,6 +401,7 @@ public:
 	const std::vector<WeightedObjectEntry>& getPool() const { return m_pool; }
 	int getEventCount() const { return m_eventCount; }
 	void restoreState(const std::vector<WeightedObjectEntry>& pool, const std::vector<int>& lastRemovedIDs, int eventCount) {
+		m_ytPoller.endRound();
 		m_strip->removeAllChildren();
 		m_stripCells.clear();
 		m_strip->setPosition({ 0.f, 0.f });
@@ -357,6 +539,7 @@ public:
 			m_voteCandidates[i].countLabel = countLabel;
 		}
 		refreshVoteDisplay();
+		m_ytPoller.beginRound();
 	}
 	std::vector<int> getSortedVoteOrder(bool shuffleTies) const {
 		std::vector<int> order(m_voteCandidates.size());
@@ -367,9 +550,14 @@ public:
 		});
 		return order;
 	}
-	void castVote(int index) {
-		if (!m_isVoting || index < 0 || index >= static_cast<int>(m_voteCandidates.size())) return;
-		m_voteCandidates[index].votes += 1;
+	void applyChatVoteChange(int prevIndex, int newIndex) {
+		if (!m_isVoting) return;
+		if (prevIndex >= 0 && prevIndex < static_cast<int>(m_voteCandidates.size())) {
+			m_voteCandidates[prevIndex].votes = std::max(0, m_voteCandidates[prevIndex].votes - 1);
+		}
+		if (newIndex >= 0 && newIndex < static_cast<int>(m_voteCandidates.size())) {
+			m_voteCandidates[newIndex].votes += 1;
+		}
 		refreshVoteDisplay();
 	}
 	void refreshVoteDisplay() {
@@ -393,6 +581,7 @@ public:
 		}
 	}
 	void onVoteFinished() {
+		m_ytPoller.endRound();
 		auto order = getSortedVoteOrder(true);
 		int deleteCount = std::min(VOTE_DELETE_COUNT, static_cast<int>(order.size()));
 		std::vector<int> deletedBatch;
@@ -431,11 +620,15 @@ public:
 		if (m_onTickCheckpoints) m_onTickCheckpoints();
 		if (m_isVoting) {
 			m_voteElapsed += dt;
-			m_simVoteAccum += dt;
-			if (m_simVoteAccum >= 0.35f && !m_voteCandidates.empty()) {
-				m_simVoteAccum = 0.0f;
-				std::uniform_int_distribution<int> dist(0, static_cast<int>(m_voteCandidates.size()) - 1);
-				castVote(dist(sharedRng()));
+			if (m_ytPoller.hasStreamConfigured()) {
+				m_ytPoller.update(dt);
+			} else {
+				m_simVoteAccum += dt;
+				if (m_simVoteAccum >= 0.35f && !m_voteCandidates.empty()) {
+					m_simVoteAccum = 0.0f;
+					std::uniform_int_distribution<int> dist(0, static_cast<int>(m_voteCandidates.size()) - 1);
+					applyChatVoteChange(-1, dist(sharedRng()));
+				}
 			}
 			if (m_voteTimerLabel) {
 				m_voteTimerLabel->setString(fmt::format("CHAT NUMBER TO VOTE: {:.1f}s", std::max(0.0f, m_voteDuration - m_voteElapsed)).c_str());
