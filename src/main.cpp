@@ -92,7 +92,7 @@ protected:
 		if (m_inFlight || m_videoId.empty()) return;
 		m_inFlight = true;
 		if (m_continuation.empty()) {
-			std::string url = fmt::format("https://youtube.com{}", m_videoId);
+			std::string url = fmt::format("https://youtube.com/live_chat?is_popout=1&v={}", m_videoId);
 			async::spawn([this, owner, url]() -> arc::Future<> {
 				auto res = co_await makeRequest().get(url);
 				auto guard = owner.lock();
@@ -110,7 +110,7 @@ protected:
 			});
 			return;
 		}
-		std::string url = fmt::format("https://youtube.com{}", m_apiKey);
+		std::string url = fmt::format("https://youtube.com/youtubei/v1/live_chat/get_live_chat?key={}", m_apiKey);
 		matjson::Value payload = matjson::makeObject({
 			{ "context", matjson::makeObject({ { "client", matjson::makeObject({ { "clientName", "WEB" }, { "clientVersion", "2.20241201.00.00" } }) } }) },
 			{ "continuation", m_continuation }
