@@ -10,7 +10,11 @@
 #include <chrono>
 #include <cmath>
 #include <cctype>
+#include <cstring>
 using namespace geode::prelude;
+
+// weighted selection + data types
+
 struct WeightedObjectEntry {
 	int objectID;
 	double weight;
@@ -40,6 +44,9 @@ static int pickWeightedIndex(const std::vector<WeightedObjectEntry>& pool) {
 	}
 	return static_cast<int>(pool.size() - 1);
 }
+
+// youtube poller
+
 class YouTubeChatPoller {
 protected:
 	std::string m_videoId;
@@ -121,30 +128,31 @@ protected:
 			}
 			auto jsonRes = res.json();
 			if (!jsonRes) co_return;
-			const auto& chat = jsonRes.unwrap()["continuationContents"]["liveChatContinuation"];
-			if (chat["continuations"].isArray()) {
-				for (const auto& c : chat["continuations"].asArray().unwrap()) {
-					if (c["invalidationContinuationData"]["continuation"].isString()) {
-						m_continuation = c["invalidationContinuationData"]["continuation"].asString().unwrap();
+			const auto& chat = (*jsonRes)["continuationContents"]["liveChatContinuation"];
+			if (auto conts = chat["continuations"].asArray()) {
+				for (const auto& c : *conts) {
+					if (auto next = c["invalidationContinuationData"]["continuation"].asString()) {
+						m_continuation = *next;
 						break;
 					}
-					if (c["timedContinuationData"]["continuation"].isString()) {
-						m_continuation = c["timedContinuationData"]["continuation"].asString().unwrap();
+					if (auto next = c["timedContinuationData"]["continuation"].asString()) {
+						m_continuation = *next;
 						break;
 					}
 				}
 			}
-			if (!m_active || !chat["actions"].isArray()) co_return;
-			for (const auto& act : chat["actions"].asArray().unwrap()) {
+			auto actions = chat["actions"].asArray();
+			if (!m_active || !actions) co_return;
+			for (const auto& act : *actions) {
 				const auto& renderer = act["addChatItemAction"]["item"]["liveChatTextMessageRenderer"];
 				if (!renderer.isObject()) continue;
 				std::string msgId = renderer["id"].asString().unwrapOr("");
 				if (msgId.empty() || !m_seenMessageIds.insert(msgId).second) continue;
 				std::string authorId = renderer["authorExternalChannelId"].asString().unwrapOr(msgId);
 				std::string text;
-				if (renderer["message"]["runs"].isArray()) {
-					for (const auto& run : renderer["message"]["runs"].asArray().unwrap()) {
-						if (run["text"].isString()) text += run["text"].asString().unwrap();
+				if (auto runs = renderer["message"]["runs"].asArray()) {
+					for (const auto& run : *runs) {
+						if (auto piece = run["text"].asString()) text += *piece;
 					}
 				}
 				int choice = parseVoteDigit(text);
@@ -188,6 +196,9 @@ public:
 		}
 	}
 };
+
+// roulette overlay
+
 class RoulettePlayLayer;
 class DeletionHudNode : public CCNode {
 protected:
@@ -308,7 +319,7 @@ public:
 		cell->addChild(wrap, 1);
 		float maxScale = targetPx / 28.0f;
 		const char* frameName = ObjectToolbox::sharedState()->intKeyToFrame(objID);
-		if (frameName && CCSpriteFrameCache::sharedSpriteFrameCache()->spriteFrameByName(frameName)) {
+		if (frameName && CCSpriteFrameCache::get()->spriteFrameByName(frameName)) {
 			auto* sprite = CCSprite::createWithSpriteFrameName(frameName);
 			auto size = sprite->getTextureRect().size;
 			float maxDim = std::max(size.width, size.height);
@@ -509,7 +520,7 @@ public:
 		for (size_t i = 0; i < order.size(); ++i) order[i] = static_cast<int>(i);
 		if (shuffleTies) {
 			for (size_t i = order.size(); i > 1; --i) {
-				std::swap(order[i - 1], order[utils::random::generate<size_t>(0, i)]);
+				std::swap(order[i - 1], order[utils::random::generate<size_t>(0, i - 1)]);
 			}
 		}
 		std::stable_sort(order.begin(), order.end(), [this](int a, int b) { return m_voteCandidates[a].votes > m_voteCandidates[b].votes; });
@@ -541,6 +552,9 @@ public:
 	void onSpinFinished();
 	void update(float dt) override;
 };
+
+// deleting objects
+
 class $modify(RoulettePlayLayer, PlayLayer) {
 	struct Fields {
 		std::unordered_map<int, std::vector<GameObject*>> m_groupedObjects;
@@ -608,7 +622,7 @@ class $modify(RoulettePlayLayer, PlayLayer) {
 			list.push_back(obj);
 		}
 		if (m_uiLayer) {
-			auto winSize = CCDirector::sharedDirector()->getWinSize();
+			auto winSize = CCDirector::get()->getWinSize();
 			auto hud = DeletionHudNode::create(this, pool);
 			hud->setPosition({ winSize.width * 0.5f, 34.f });
 			m_uiLayer->addChild(hud, 100);
@@ -617,9 +631,11 @@ class $modify(RoulettePlayLayer, PlayLayer) {
 	}
 	void deleteObjectsByID(int objID) {
 		if (m_fields->m_groupedObjects.find(objID) == m_fields->m_groupedObjects.end()) return;
-		m_fields->m_deletedIDs.push_back(objID);
+		if (std::find(m_fields->m_deletedIDs.begin(), m_fields->m_deletedIDs.end(), objID) == m_fields->m_deletedIDs.end()) {
+			m_fields->m_deletedIDs.push_back(objID);
+		}
 		setObjectsDeletedState(objID, true);
-		FMODAudioEngine::sharedEngine()->playEffect("explode_11.ogg", 1.1f, 0.0f, 1.0f);
+		FMODAudioEngine::get()->playEffect("explode_11.ogg", 1.1f, 0.0f, 1.0f);
 	}
 	void levelComplete() {
 		m_isTestMode = true;
@@ -654,6 +670,9 @@ class $modify(RoulettePlayLayer, PlayLayer) {
 		}
 	}
 };
+
+// update roulette wheel
+
 void DeletionHudNode::onVoteFinished() {
 	m_ytPoller.endRound();
 	auto order = getSortedVoteOrder(true);
@@ -714,7 +733,7 @@ void DeletionHudNode::update(float dt) {
 	int currentSlot = static_cast<int>(std::floor((-newX + SLOT_WIDTH * 0.5f) / SLOT_WIDTH));
 	if (currentSlot > m_lastPassedSlot) {
 		m_lastPassedSlot = currentSlot;
-		FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg", 0.80f + t * 0.45f + utils::random::generate(-0.08f, 0.08f), 0.0f, 0.35f);
+		FMODAudioEngine::get()->playEffect("counter003.ogg", 0.80f + t * 0.45f + utils::random::generate(-0.08f, 0.08f), 0.0f, 0.35f);
 		if (m_pointer) {
 			m_pointer->stopAllActions();
 			m_pointer->setPosition({ 0.f, BOX_HEIGHT * 0.5f + 5.f });
