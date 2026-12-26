@@ -5,20 +5,26 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <deque>
 #include <functional>
+#include <memory>
 #include <cstring>
 #include <cctype>
 class YouTubeChatPoller {
 protected:
-	std::string m_videoId;
-	std::string m_apiKey;
-	std::string m_continuation;
-	bool m_inFlight = false;
-	bool m_active = false;
+	struct State {
+		std::string videoId;
+		std::string apiKey;
+		std::string continuation;
+		bool inFlight = false;
+		bool active = false;
+		std::unordered_set<std::string> seenMessageIds;
+		std::deque<std::string> seenOrder;
+		std::unordered_map<std::string, int> authorVotes;
+		std::function<void(int, int)> onVoteChanged;
+	};
+	std::shared_ptr<State> m_state = std::make_shared<State>();
 	float m_pollTimer = 0.0f;
-	std::unordered_set<std::string> m_seenMessageIds;
-	std::unordered_map<std::string, int> m_authorVotes;
-	std::function<void(int, int)> m_onVoteChanged;
 	static std::string baseHost() {
 		return "https://www.youtube.com";
 	}
@@ -59,36 +65,55 @@ protected:
 		if (s.size() > 1 && std::isdigit(static_cast<unsigned char>(s[1]))) return -1;
 		return (s[0] == '0') ? 9 : (s[0] - '1');
 	}
+	static void trackSeenId(const std::shared_ptr<State>& st, const std::string& id) {
+		st->seenOrder.push_back(id);
+		if (st->seenOrder.size() > 2000) {
+			st->seenMessageIds.erase(st->seenOrder.front());
+			st->seenOrder.pop_front();
+		}
+	}
 	void requestNext() {
-		if (m_inFlight || m_videoId.empty()) return;
-		m_inFlight = true;
-		if (m_continuation.empty()) {
-			std::string url = fmt::format("{}/live_chat?is_popout=1&v={}", baseHost(), m_videoId);
-			geode::async::spawn([this, url]() -> arc::Future<> {
+		auto st = m_state;
+		if (st->inFlight || st->videoId.empty()) return;
+		st->inFlight = true;
+		if (st->continuation.empty()) {
+			std::string videoId = st->videoId;
+			std::string url = fmt::format("{}/live_chat?is_popout=1&v={}", baseHost(), videoId);
+			geode::async::spawn([st, videoId, url]() -> arc::Future<> {
 				auto res = co_await makeRequest().get(url);
-				m_inFlight = false;
-				if (!res.ok()) {
-					geode::log::warn("[ObjectRoulette] Failed to fetch live_chat page (status {})", res.code());
-					co_return;
-				}
-				if (auto body = res.string()) {
-					const auto& html = body.unwrap();
-					std::string key = extractBetween(html, "\"INNERTUBE_API_KEY\":\"", '"');
-					size_t chatPos = html.find("\"liveChatContinuation\"");
-					std::string cont = extractBetween(html, "\"continuation\":\"", '"', chatPos == std::string::npos ? 0 : chatPos);
-					if (cont.empty()) cont = extractBetween(html, "\"continuation\":\"", '"');
-					if (!key.empty() && !cont.empty()) {
-						m_apiKey = key;
-						m_continuation = cont;
-						geode::log::info("[ObjectRoulette] Connected to YouTube live chat for {}", m_videoId);
-					} else {
-						geode::log::warn("[ObjectRoulette] Could not find live chat token for {} (stream may be offline or chat disabled)", m_videoId);
+				std::string key;
+				std::string cont;
+				int code = res.code();
+				bool ok = res.ok();
+				if (ok) {
+					if (auto body = res.string()) {
+						const auto& html = body.unwrap();
+						key = extractBetween(html, "\"INNERTUBE_API_KEY\":\"", '"');
+						size_t chatPos = html.find("\"liveChatContinuation\"");
+						cont = extractBetween(html, "\"continuation\":\"", '"', chatPos == std::string::npos ? 0 : chatPos);
+						if (cont.empty()) cont = extractBetween(html, "\"continuation\":\"", '"');
 					}
 				}
+				geode::queueInMainThread([st, videoId, ok, code, key = std::move(key), cont = std::move(cont)]() {
+					st->inFlight = false;
+					if (st->videoId != videoId) return;
+					if (!ok) {
+						geode::log::warn("[ObjectRoulette] Failed to fetch live_chat page (status {})", code);
+						return;
+					}
+					if (!key.empty() && !cont.empty()) {
+						st->apiKey = key;
+						st->continuation = cont;
+						geode::log::info("[ObjectRoulette] Connected to YouTube live chat for {}", videoId);
+					} else {
+						geode::log::warn("[ObjectRoulette] Could not find live chat token for {} (stream may be offline or chat disabled)", videoId);
+					}
+				});
 			});
 			return;
 		}
-		std::string url = fmt::format("{}/youtubei/v1/live_chat/get_live_chat?key={}", baseHost(), m_apiKey);
+		std::string videoId = st->videoId;
+		std::string url = fmt::format("{}/youtubei/v1/live_chat/get_live_chat?key={}", baseHost(), st->apiKey);
 		matjson::Value payload = matjson::makeObject({
 			{ "context", matjson::makeObject({
 				{ "client", matjson::makeObject({
@@ -96,80 +121,107 @@ protected:
 					{ "clientVersion", "2.20260101.00.00" }
 				}) }
 			}) },
-			{ "continuation", m_continuation }
+			{ "continuation", st->continuation }
 		});
-		geode::async::spawn([this, url, payload = std::move(payload)]() mutable -> arc::Future<> {
+		geode::async::spawn([st, videoId, url, payload = std::move(payload)]() mutable -> arc::Future<> {
 			auto req = makeRequest();
 			req.bodyJSON(payload);
 			auto res = co_await req.post(url);
-			m_inFlight = false;
-			if (!res.ok()) {
-				geode::log::warn("[ObjectRoulette] get_live_chat failed (status {})", res.code());
-				m_continuation.clear();
-				co_return;
+			int code = res.code();
+			bool ok = res.ok();
+			std::string bodyStr;
+			if (ok) {
+				if (auto strRes = res.string()) bodyStr = strRes.unwrap();
 			}
-			auto jsonRes = res.json();
-			if (!jsonRes) co_return;
-			const auto& chat = jsonRes.unwrap()["continuationContents"]["liveChatContinuation"];
-			if (chat["continuations"].isArray()) {
-				for (const auto& c : chat["continuations"].asArray().unwrap()) {
-					if (c["invalidationContinuationData"]["continuation"].isString()) {
-						m_continuation = c["invalidationContinuationData"]["continuation"].asString().unwrap();
-						break;
-					}
-					if (c["timedContinuationData"]["continuation"].isString()) {
-						m_continuation = c["timedContinuationData"]["continuation"].asString().unwrap();
-						break;
+			geode::queueInMainThread([st, videoId, ok, code, bodyStr = std::move(bodyStr)]() {
+				st->inFlight = false;
+				if (st->videoId != videoId) return;
+				if (!ok) {
+					geode::log::warn("[ObjectRoulette] get_live_chat failed (status {})", code);
+					st->continuation.clear();
+					return;
+				}
+				if (bodyStr.empty()) return;
+				auto jsonRes = matjson::parse(bodyStr);
+				if (!jsonRes) return;
+				const auto& root = jsonRes.unwrap();
+				if (!root.isObject()) return;
+				const auto& contContents = root["continuationContents"];
+				if (!contContents.isObject()) return;
+				const auto& chat = contContents["liveChatContinuation"];
+				if (!chat.isObject()) return;
+				if (chat["continuations"].isArray()) {
+					for (const auto& c : chat["continuations"].asArray().unwrap()) {
+						if (!c.isObject()) continue;
+						if (c["invalidationContinuationData"].isObject() && c["invalidationContinuationData"]["continuation"].isString()) {
+							st->continuation = c["invalidationContinuationData"]["continuation"].asString().unwrap();
+							break;
+						}
+						if (c["timedContinuationData"].isObject() && c["timedContinuationData"]["continuation"].isString()) {
+							st->continuation = c["timedContinuationData"]["continuation"].asString().unwrap();
+							break;
+						}
 					}
 				}
-			}
-			if (!m_active || !chat["actions"].isArray()) co_return;
-			for (const auto& act : chat["actions"].asArray().unwrap()) {
-				const auto& renderer = act["addChatItemAction"]["item"]["liveChatTextMessageRenderer"];
-				if (!renderer.isObject()) continue;
-				std::string msgId = renderer["id"].asString().unwrapOr("");
-				if (msgId.empty() || !m_seenMessageIds.insert(msgId).second) continue;
-				std::string authorId = renderer["authorExternalChannelId"].asString().unwrapOr(msgId);
-				std::string text;
-				if (renderer["message"]["runs"].isArray()) {
-					for (const auto& run : renderer["message"]["runs"].asArray().unwrap()) {
-						if (run["text"].isString()) text += run["text"].asString().unwrap();
+				if (!st->active || !chat["actions"].isArray()) return;
+				for (const auto& act : chat["actions"].asArray().unwrap()) {
+					if (!act.isObject()) continue;
+					const auto& addAction = act["addChatItemAction"];
+					if (!addAction.isObject()) continue;
+					const auto& item = addAction["item"];
+					if (!item.isObject()) continue;
+					const auto& renderer = item["liveChatTextMessageRenderer"];
+					if (!renderer.isObject()) continue;
+					std::string msgId = renderer["id"].asString().unwrapOr("");
+					if (msgId.empty() || !st->seenMessageIds.insert(msgId).second) continue;
+					trackSeenId(st, msgId);
+					std::string authorId = renderer["authorExternalChannelId"].asString().unwrapOr(msgId);
+					std::string text;
+					if (renderer["message"].isObject() && renderer["message"]["runs"].isArray()) {
+						for (const auto& run : renderer["message"]["runs"].asArray().unwrap()) {
+							if (run.isObject() && run["text"].isString()) text += run["text"].asString().unwrap();
+						}
 					}
+					int choice = parseVoteDigit(text);
+					if (choice < 0) continue;
+					int prev = -1;
+					auto [it, inserted] = st->authorVotes.try_emplace(authorId, choice);
+					if (!inserted) {
+						if (it->second == choice) continue;
+						prev = it->second;
+						it->second = choice;
+					}
+					if (st->onVoteChanged) st->onVoteChanged(prev, choice);
 				}
-				int choice = parseVoteDigit(text);
-				if (choice < 0) continue;
-				int prev = -1;
-				auto [it, inserted] = m_authorVotes.try_emplace(authorId, choice);
-				if (!inserted) {
-					if (it->second == choice) continue;
-					prev = it->second;
-					it->second = choice;
-				}
-				if (m_onVoteChanged) m_onVoteChanged(prev, choice);
-			}
+			});
 		});
 	}
 public:
-	void setCallback(std::function<void(int, int)> cb) { m_onVoteChanged = std::move(cb); }
+	~YouTubeChatPoller() {
+		m_state->active = false;
+		m_state->onVoteChanged = nullptr;
+	}
+	void setCallback(std::function<void(int, int)> cb) { m_state->onVoteChanged = std::move(cb); }
 	void beginRound() {
-		m_active = true;
+		m_state->active = true;
 		m_pollTimer = 0.0f;
-		m_authorVotes.clear();
+		m_state->authorVotes.clear();
 		std::string id = extractVideoId(geode::Mod::get()->getSettingValue<std::string>("youtube-stream-url"));
-		if (id != m_videoId) {
-			m_videoId = id;
-			m_apiKey.clear();
-			m_continuation.clear();
-			m_seenMessageIds.clear();
+		if (id != m_state->videoId) {
+			m_state->videoId = id;
+			m_state->apiKey.clear();
+			m_state->continuation.clear();
+			m_state->seenMessageIds.clear();
+			m_state->seenOrder.clear();
 		}
 		requestNext();
 	}
 	void endRound() {
-		m_active = false;
-		m_authorVotes.clear();
+		m_state->active = false;
+		m_state->authorVotes.clear();
 	}
 	void update(float dt) {
-		if (!m_active || m_videoId.empty()) return;
+		if (!m_state->active || m_state->videoId.empty()) return;
 		m_pollTimer += dt;
 		if (m_pollTimer >= 1.0f) {
 			m_pollTimer = 0.0f;
