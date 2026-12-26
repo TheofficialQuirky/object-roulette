@@ -26,7 +26,7 @@ protected:
 	std::shared_ptr<State> m_state = std::make_shared<State>();
 	float m_pollTimer = 0.0f;
 	static std::string baseHost() {
-		return "https://www.youtube.com";
+		return "https://youtube.com";
 	}
 	static geode::utils::web::WebRequest makeRequest() {
 		geode::utils::web::WebRequest req;
@@ -65,7 +65,7 @@ protected:
 		if (s.size() > 1 && std::isdigit(static_cast<unsigned char>(s[1]))) return -1;
 		return (s[0] == '0') ? 9 : (s[0] - '1');
 	}
-	static void trackSeenId(const std::shared_ptr<State>& st, const std::string& id) {
+	static void rememberMessageId(const std::shared_ptr<State>& st, const std::string& id) {
 		st->seenOrder.push_back(id);
 		if (st->seenOrder.size() > 2000) {
 			st->seenMessageIds.erase(st->seenOrder.front());
@@ -81,8 +81,7 @@ protected:
 			std::string url = fmt::format("{}/live_chat?is_popout=1&v={}", baseHost(), videoId);
 			geode::async::spawn([st, videoId, url]() -> arc::Future<> {
 				auto res = co_await makeRequest().get(url);
-				std::string key;
-				std::string cont;
+				std::string key, cont;
 				int code = res.code();
 				bool ok = res.ok();
 				if (ok) {
@@ -98,7 +97,7 @@ protected:
 					st->inFlight = false;
 					if (st->videoId != videoId) return;
 					if (!ok) {
-						geode::log::warn("[ObjectRoulette] Failed to fetch live_chat page (status {})", code);
+						geode::log::warn("[ObjectRoulette] Failed to fetch live_chat page ({})", code);
 						return;
 					}
 					if (!key.empty() && !cont.empty()) {
@@ -106,7 +105,7 @@ protected:
 						st->continuation = cont;
 						geode::log::info("[ObjectRoulette] Connected to YouTube live chat for {}", videoId);
 					} else {
-						geode::log::warn("[ObjectRoulette] Could not find live chat token for {} (stream may be offline or chat disabled)", videoId);
+						geode::log::warn("[ObjectRoulette] No live chat token found for {}", videoId);
 					}
 				});
 			});
@@ -114,13 +113,8 @@ protected:
 		}
 		std::string videoId = st->videoId;
 		std::string url = fmt::format("{}/youtubei/v1/live_chat/get_live_chat?key={}", baseHost(), st->apiKey);
-		matjson::Value payload = matjson::makeObject({
-			{ "context", matjson::makeObject({
-				{ "client", matjson::makeObject({
-					{ "clientName", "WEB" },
-					{ "clientVersion", "2.20260101.00.00" }
-				}) }
-			}) },
+		auto payload = matjson::makeObject({
+			{ "context", matjson::makeObject({ { "client", matjson::makeObject({ { "clientName", "WEB" }, { "clientVersion", "2.20260101.00.00" } }) } }) },
 			{ "continuation", st->continuation }
 		});
 		geode::async::spawn([st, videoId, url, payload = std::move(payload)]() mutable -> arc::Future<> {
@@ -129,52 +123,42 @@ protected:
 			auto res = co_await req.post(url);
 			int code = res.code();
 			bool ok = res.ok();
-			std::string bodyStr;
-			if (ok) {
-				if (auto strRes = res.string()) bodyStr = strRes.unwrap();
-			}
+			std::string bodyStr = ok ? res.string().unwrapOr("") : "";
 			geode::queueInMainThread([st, videoId, ok, code, bodyStr = std::move(bodyStr)]() {
 				st->inFlight = false;
 				if (st->videoId != videoId) return;
 				if (!ok) {
-					geode::log::warn("[ObjectRoulette] get_live_chat failed (status {})", code);
+					geode::log::warn("[ObjectRoulette] get_live_chat failed ({})", code);
 					st->continuation.clear();
 					return;
 				}
-				if (bodyStr.empty()) return;
-				auto jsonRes = matjson::parse(bodyStr);
-				if (!jsonRes) return;
-				const auto& root = jsonRes.unwrap();
-				if (!root.isObject()) return;
-				const auto& contContents = root["continuationContents"];
+				auto parsed = matjson::parse(bodyStr);
+				if (!parsed || !parsed.unwrap().isObject()) return;
+				const auto& contContents = parsed.unwrap()["continuationContents"];
 				if (!contContents.isObject()) return;
 				const auto& chat = contContents["liveChatContinuation"];
 				if (!chat.isObject()) return;
 				if (chat["continuations"].isArray()) {
 					for (const auto& c : chat["continuations"].asArray().unwrap()) {
 						if (!c.isObject()) continue;
-						if (c["invalidationContinuationData"].isObject() && c["invalidationContinuationData"]["continuation"].isString()) {
-							st->continuation = c["invalidationContinuationData"]["continuation"].asString().unwrap();
-							break;
-						}
-						if (c["timedContinuationData"].isObject() && c["timedContinuationData"]["continuation"].isString()) {
-							st->continuation = c["timedContinuationData"]["continuation"].asString().unwrap();
-							break;
+						for (const char* field : { "invalidationContinuationData", "timedContinuationData" }) {
+							if (c[field].isObject() && c[field]["continuation"].isString()) {
+								st->continuation = c[field]["continuation"].asString().unwrap();
+								break;
+							}
 						}
 					}
 				}
 				if (!st->active || !chat["actions"].isArray()) return;
 				for (const auto& act : chat["actions"].asArray().unwrap()) {
-					if (!act.isObject()) continue;
-					const auto& addAction = act["addChatItemAction"];
-					if (!addAction.isObject()) continue;
-					const auto& item = addAction["item"];
+					if (!act.isObject() || !act["addChatItemAction"].isObject()) continue;
+					const auto& item = act["addChatItemAction"]["item"];
 					if (!item.isObject()) continue;
 					const auto& renderer = item["liveChatTextMessageRenderer"];
 					if (!renderer.isObject()) continue;
 					std::string msgId = renderer["id"].asString().unwrapOr("");
 					if (msgId.empty() || !st->seenMessageIds.insert(msgId).second) continue;
-					trackSeenId(st, msgId);
+					rememberMessageId(st, msgId);
 					std::string authorId = renderer["authorExternalChannelId"].asString().unwrapOr(msgId);
 					std::string text;
 					if (renderer["message"].isObject() && renderer["message"]["runs"].isArray()) {
