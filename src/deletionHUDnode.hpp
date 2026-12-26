@@ -321,7 +321,6 @@ public:
 		m_voteContainer->addChild(frames, 2);
 		m_voteTimerLabel = CCLabelBMFont::create(fmt::format("CHAT NUMBER TO VOTE: {:.1f}s", m_voteDuration).c_str(), "bigFont.fnt");
 		m_voteTimerLabel->setScale(0.30f);
-		m_voteTimerLabel->setColor({ 255, 220, 80 });
 		m_voteTimerLabel->setPosition({ 0.f, baseY + gridH * 0.5f + 9.f });
 		m_voteContainer->addChild(m_voteTimerLabel, 4);
 		float chw = VOTE_CELL_W * 0.5f;
