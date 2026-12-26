@@ -331,7 +331,6 @@ public:
 			frames->drawRect({ cx - chw, cy - chh }, { cx + chw, cy + chh }, { 0, 0, 0, 0 }, 1.0f, { 1, 1, 1, 0.25f });
 			auto keyLabel = CCLabelBMFont::create(fmt::format("{}", (i + 1) % 10).c_str(), "bigFont.fnt");
 			keyLabel->setScale(0.28f);
-			keyLabel->setColor({ 200, 200, 210 });
 			keyLabel->setAnchorPoint({ 0.f, 1.f });
 			keyLabel->setPosition({ cx - chw + 2.5f, cy + chh - 2.f });
 			m_voteContainer->addChild(keyLabel, 5);
