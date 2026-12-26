@@ -19,9 +19,16 @@ protected:
 	std::unordered_set<std::string> m_seenMessageIds;
 	std::unordered_map<std::string, int> m_authorVotes;
 	std::function<void(int, int)> m_onVoteChanged;
+	static std::string baseHost() {
+		return "https://www.youtube.com";
+	}
 	static geode::utils::web::WebRequest makeRequest() {
 		geode::utils::web::WebRequest req;
 		req.userAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+		req.header("Accept-Language", "en-US,en;q=0.9");
+		req.header("Origin", baseHost());
+		req.header("X-YouTube-Client-Name", "1");
+		req.header("X-YouTube-Client-Version", "2.20260101.00.00");
 		return req;
 	}
 	static std::string extractVideoId(const std::string& input) {
@@ -37,8 +44,8 @@ protected:
 		}
 		return s;
 	}
-	static std::string extractBetween(const std::string& text, const std::string& prefix, char endChar) {
-		size_t pos = text.find(prefix);
+	static std::string extractBetween(const std::string& text, const std::string& prefix, char endChar, size_t startPos = 0) {
+		size_t pos = text.find(prefix, startPos);
 		if (pos == std::string::npos) return "";
 		pos += prefix.size();
 		size_t end = text.find(endChar, pos);
@@ -46,32 +53,49 @@ protected:
 	}
 	static int parseVoteDigit(const std::string& raw) {
 		std::string s = geode::utils::string::trim(raw);
-		if (s.size() != 1 || !std::isdigit(static_cast<unsigned char>(s[0]))) return -1;
+		if (s.empty()) return -1;
+		if (s[0] == '#') s.erase(s.begin());
+		if (s.empty() || !std::isdigit(static_cast<unsigned char>(s[0]))) return -1;
+		if (s.size() > 1 && std::isdigit(static_cast<unsigned char>(s[1]))) return -1;
 		return (s[0] == '0') ? 9 : (s[0] - '1');
 	}
 	void requestNext() {
 		if (m_inFlight || m_videoId.empty()) return;
 		m_inFlight = true;
 		if (m_continuation.empty()) {
-			std::string url = fmt::format("https://youtube.com/live_chat?is_popout=1&v={}", m_videoId);
+			std::string url = fmt::format("{}/live_chat?is_popout=1&v={}", baseHost(), m_videoId);
 			geode::async::spawn([this, url]() -> arc::Future<> {
 				auto res = co_await makeRequest().get(url);
 				m_inFlight = false;
-				if (!res.ok()) co_return;
+				if (!res.ok()) {
+					geode::log::warn("[ObjectRoulette] Failed to fetch live_chat page (status {})", res.code());
+					co_return;
+				}
 				if (auto body = res.string()) {
-					std::string key = extractBetween(body.unwrap(), "\"INNERTUBE_API_KEY\":\"", '"');
-					std::string cont = extractBetween(body.unwrap(), "\"continuation\":\"", '"');
+					const auto& html = body.unwrap();
+					std::string key = extractBetween(html, "\"INNERTUBE_API_KEY\":\"", '"');
+					size_t chatPos = html.find("\"liveChatContinuation\"");
+					std::string cont = extractBetween(html, "\"continuation\":\"", '"', chatPos == std::string::npos ? 0 : chatPos);
+					if (cont.empty()) cont = extractBetween(html, "\"continuation\":\"", '"');
 					if (!key.empty() && !cont.empty()) {
 						m_apiKey = key;
 						m_continuation = cont;
+						geode::log::info("[ObjectRoulette] Connected to YouTube live chat for {}", m_videoId);
+					} else {
+						geode::log::warn("[ObjectRoulette] Could not find live chat token for {} (stream may be offline or chat disabled)", m_videoId);
 					}
 				}
 			});
 			return;
 		}
-		std::string url = fmt::format("https://youtube.com/youtubei/v1/live_chat/get_live_chat?key={}", m_apiKey);
+		std::string url = fmt::format("{}/youtubei/v1/live_chat/get_live_chat?key={}", baseHost(), m_apiKey);
 		matjson::Value payload = matjson::makeObject({
-			{ "context", matjson::makeObject({ { "client", matjson::makeObject({ { "clientName", "WEB" }, { "clientVersion", "2.20260101.00.00" } }) } }) },
+			{ "context", matjson::makeObject({
+				{ "client", matjson::makeObject({
+					{ "clientName", "WEB" },
+					{ "clientVersion", "2.20260101.00.00" }
+				}) }
+			}) },
 			{ "continuation", m_continuation }
 		});
 		geode::async::spawn([this, url, payload = std::move(payload)]() mutable -> arc::Future<> {
@@ -80,6 +104,7 @@ protected:
 			auto res = co_await req.post(url);
 			m_inFlight = false;
 			if (!res.ok()) {
+				geode::log::warn("[ObjectRoulette] get_live_chat failed (status {})", res.code());
 				m_continuation.clear();
 				co_return;
 			}
@@ -146,7 +171,7 @@ public:
 	void update(float dt) {
 		if (!m_active || m_videoId.empty()) return;
 		m_pollTimer += dt;
-		if (m_pollTimer >= 1.5f) {
+		if (m_pollTimer >= 1.0f) {
 			m_pollTimer = 0.0f;
 			requestNext();
 		}
