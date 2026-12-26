@@ -69,7 +69,6 @@ protected:
 	static constexpr float VOTE_CELL_W = 34.0f;
 	static constexpr float VOTE_CELL_H = 38.0f;
 	static constexpr float VOTE_GAP = 4.0f;
-	void startNextEvent(bool animateSwap = true);
 public:
 	static bool isPersistent() { return geode::Mod::get()->getSettingValue<bool>("persistent"); }
 	static bool isChatVotesEnabled() { return isPersistent() && geode::Mod::get()->getSettingValue<bool>("enable-chat-votes"); }
