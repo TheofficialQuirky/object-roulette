@@ -189,6 +189,7 @@ public:
 		m_removedIconHolder->removeAllChildren();
 		float bannerY = getBannerY();
 		m_statusLabel->stopAllActions();
+		m_statusLabel->setScale(0.42f);
 		m_removedIconHolder->stopAllActions();
 		auto moveBanner = [&](float labelX) {
 			if (slidePos) {
