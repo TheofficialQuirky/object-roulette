@@ -18,7 +18,7 @@ protected:
 		std::string continuation;
 		bool inFlight = false;
 		bool active = false;
-		std::unordered_set<std::string> seenMessageIds;
+		std::unordered_set<std::string> seenIds;
 		std::deque<std::string> seenOrder;
 		std::unordered_map<std::string, int> authorVotes;
 		std::function<void(int, int)> onVoteChanged;
@@ -59,16 +59,15 @@ protected:
 	}
 	static int parseVoteDigit(const std::string& raw) {
 		std::string s = geode::utils::string::trim(raw);
-		if (s.empty()) return -1;
-		if (s[0] == '#') s.erase(s.begin());
+		if (!s.empty() && s[0] == '#') s.erase(s.begin());
 		if (s.empty() || !std::isdigit(static_cast<unsigned char>(s[0]))) return -1;
 		if (s.size() > 1 && std::isdigit(static_cast<unsigned char>(s[1]))) return -1;
 		return (s[0] == '0') ? 9 : (s[0] - '1');
 	}
-	static void rememberMessageId(const std::shared_ptr<State>& st, const std::string& id) {
+	static void rememberId(const std::shared_ptr<State>& st, const std::string& id) {
 		st->seenOrder.push_back(id);
 		if (st->seenOrder.size() > 2000) {
-			st->seenMessageIds.erase(st->seenOrder.front());
+			st->seenIds.erase(st->seenOrder.front());
 			st->seenOrder.pop_front();
 		}
 	}
@@ -76,24 +75,20 @@ protected:
 		auto st = m_state;
 		if (st->inFlight || st->videoId.empty()) return;
 		st->inFlight = true;
+		std::string videoId = st->videoId;
 		if (st->continuation.empty()) {
-			std::string videoId = st->videoId;
 			std::string url = fmt::format("{}/live_chat?is_popout=1&v={}", baseHost(), videoId);
 			geode::async::spawn([st, videoId, url]() -> arc::Future<> {
 				auto res = co_await makeRequest().get(url);
 				std::string key, cont;
-				int code = res.code();
-				bool ok = res.ok();
-				if (ok) {
-					if (auto body = res.string()) {
-						const auto& html = body.unwrap();
-						key = extractBetween(html, "\"INNERTUBE_API_KEY\":\"", '"');
-						size_t chatPos = html.find("\"liveChatContinuation\"");
-						cont = extractBetween(html, "\"continuation\":\"", '"', chatPos == std::string::npos ? 0 : chatPos);
-						if (cont.empty()) cont = extractBetween(html, "\"continuation\":\"", '"');
-					}
+				if (res.ok()) {
+					std::string html = res.string().unwrapOr("");
+					key = extractBetween(html, "\"INNERTUBE_API_KEY\":\"", '"');
+					size_t chatPos = html.find("\"liveChatContinuation\"");
+					cont = extractBetween(html, "\"continuation\":\"", '"', chatPos == std::string::npos ? 0 : chatPos);
+					if (cont.empty()) cont = extractBetween(html, "\"continuation\":\"", '"');
 				}
-				geode::queueInMainThread([st, videoId, ok, code, key = std::move(key), cont = std::move(cont)]() {
+				geode::queueInMainThread([st, videoId, ok = res.ok(), code = res.code(), key = std::move(key), cont = std::move(cont)]() {
 					st->inFlight = false;
 					if (st->videoId != videoId) return;
 					if (!ok) {
@@ -111,7 +106,6 @@ protected:
 			});
 			return;
 		}
-		std::string videoId = st->videoId;
 		std::string url = fmt::format("{}/youtubei/v1/live_chat/get_live_chat?key={}", baseHost(), st->apiKey);
 		auto payload = matjson::makeObject({
 			{ "context", matjson::makeObject({ { "client", matjson::makeObject({ { "clientName", "WEB" }, { "clientVersion", "2.20260101.00.00" } }) } }) },
@@ -121,10 +115,8 @@ protected:
 			auto req = makeRequest();
 			req.bodyJSON(payload);
 			auto res = co_await req.post(url);
-			int code = res.code();
-			bool ok = res.ok();
-			std::string bodyStr = ok ? res.string().unwrapOr("") : "";
-			geode::queueInMainThread([st, videoId, ok, code, bodyStr = std::move(bodyStr)]() {
+			std::string bodyStr = res.ok() ? res.string().unwrapOr("") : "";
+			geode::queueInMainThread([st, videoId, ok = res.ok(), code = res.code(), bodyStr = std::move(bodyStr)]() {
 				st->inFlight = false;
 				if (st->videoId != videoId) return;
 				if (!ok) {
@@ -134,9 +126,7 @@ protected:
 				}
 				auto parsed = matjson::parse(bodyStr);
 				if (!parsed || !parsed.unwrap().isObject()) return;
-				const auto& contContents = parsed.unwrap()["continuationContents"];
-				if (!contContents.isObject()) return;
-				const auto& chat = contContents["liveChatContinuation"];
+				const auto& chat = parsed.unwrap()["continuationContents"]["liveChatContinuation"];
 				if (!chat.isObject()) return;
 				if (chat["continuations"].isArray()) {
 					for (const auto& c : chat["continuations"].asArray().unwrap()) {
@@ -157,8 +147,8 @@ protected:
 					const auto& renderer = item["liveChatTextMessageRenderer"];
 					if (!renderer.isObject()) continue;
 					std::string msgId = renderer["id"].asString().unwrapOr("");
-					if (msgId.empty() || !st->seenMessageIds.insert(msgId).second) continue;
-					rememberMessageId(st, msgId);
+					if (msgId.empty() || !st->seenIds.insert(msgId).second) continue;
+					rememberId(st, msgId);
 					std::string authorId = renderer["authorExternalChannelId"].asString().unwrapOr(msgId);
 					std::string text;
 					if (renderer["message"].isObject() && renderer["message"]["runs"].isArray()) {
@@ -195,7 +185,7 @@ public:
 			m_state->videoId = id;
 			m_state->apiKey.clear();
 			m_state->continuation.clear();
-			m_state->seenMessageIds.clear();
+			m_state->seenIds.clear();
 			m_state->seenOrder.clear();
 		}
 		requestNext();
