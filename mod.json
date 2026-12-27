@@ -68,7 +68,7 @@
 			"min": 1,
 			"max": 9,
 			"enable-if": "persistent && enable-chat-votes"
-		}
+		},
 		"chat-vote-choices": {
 			"type": "int",
 			"name": "Chat Vote Total Options",
