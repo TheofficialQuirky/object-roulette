@@ -1,17 +1,16 @@
-"YouTuber" *- Markiplier*
-
+# Object Roulette
 Have you ever wanted a way to gamble to get rid of all the annoying spikes in a level, with the risk of making the level completely impossible? **Object Roulette** is the mod for you!
 
-# How does it work?
+## How it works
 This mod will add a spinner... wheel... thingy at the bottom of your screen. It will spin every 5 seconds and delete all instances of whatever object it lands on from the level. Due to most levels having a lot of decorative objects, it is slightly biased towards gameplay objects (blocks, spikes, portals etc.) but not enough to prevent winning entirely. This mod works in both Classic and Platformer mode, but it will prevent you from gaining any rewards from the level you're playing. It also has several options to customize your experience:
 * Change **Spin Duration (s)** to decide how often the wheel spins.
-* Toggle **Persistent** to make deleted objects stay deleted even after you die. Objects can only be reset by exiting and re-entering the level.
-* Something else that I'll get to later.
+* Toggle **Persistent** to make deleted objects stay deleted even after you crash. Objects can only be reset by exiting and re-entering the level.
+* Toggle **Enable Chat Votes** to let your live YouTube chat vote on objects to delete. More information below.
 
-# What's the something else that I'll get to later?
-Ok fine I'll get to it now. If you happen to have a YouTube channel then you have the option to use **Enable Chat Votes** (you must toggle **Persistent** on for this). These occur every 10 spins and select up to 10 random objects for the chat to decide which ones get deleted. The chat can vote by chatting the number in the top-left corner of the box containing the object they want to delete. The number in the bottom-center of each box shows how many votes the object currently has. The 5 objects with the most votes when the timer ends will be deleted, indicated by a green vote counter. If the vote counter is yellow then it means there is a tie, in which case random objects will be deleted from the tied group until 5 objects in total have been deleted. The streamer can change **Chat Vote Frequency** and **Chat Vote Duration (s)** if they feel like it. In order to hook your stream, paste the **YouTube Stream URL or ID** into the settings menu. The ID is the string after "/watch?v=".
+## YouTube integration
+You must toggle **Persistent** on in order to use this setting. Chat votes occur every 10 spins and select up to 10 random objects for your YouTube chat to decide which ones get deleted. The chat can vote by chatting the number in the top-left corner of the box containing the object they want to delete. The number in the bottom-center of each box shows how many votes the object currently has. The 5 objects with the most votes when the timer ends will be deleted, indicated in advance by a green vote counter. If the vote counter is yellow then it means there is a tie, in which case random objects will be deleted from the tied group until 5 objects in total have been deleted. The streamer can change **Chat Vote Frequency** and **Chat Vote Duration (s)** if they feel like it, but the default settings are recommended. In order to hook your stream, paste the **YouTube Stream URL or ID** into the settings menu. The ID is the string after "/watch?v=".
 
-# What if it doesn't work?
+## What if it doesn't work?
 If the mod breaks for any reason please DM me (@theofficialquirky) with the bug and I will work to fix it as soon as possible. You can also DM me if you have any suggestions for the mod itself.
 
-uhhh what else do I put here... yeah go try it out bye
+"YouTuber" - *Markiplier I think*
