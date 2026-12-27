@@ -1,5 +1,5 @@
 {
-	"geode": "6.1.0",
+	"geode": "6.2.0",
 	"gd": {
 		"win": "2.2091",
 		"android": "2.2091",
@@ -8,9 +8,9 @@
 	},
 	"id": "theofficialquirky.object-roulette",
 	"name": "Object Roulette",
-	"version": "v1.0.0",
+	"version": "v1.0.0-alpha",
 	"developer": "theofficialquirky",
-	"description": "Deletes a random object every 15 seconds",
+	"description": "Let's go gambling! Also has YouTube integration",
 	"repository": "https://github.com",
 	"tags": [
 		"joke"
@@ -22,47 +22,43 @@
 		"spin-duration": {
 			"type": "float",
 			"name": "Spin Duration (s)",
-			"description": "bleblebleb",
 			"default": 5.0,
 			"min": 0.5,
-			"max": 30.0
+			"max": 10.0
 		},
 		"persistent": {
 			"type": "bool",
 			"name": "Persistent",
-			"description": "persistent",
+			"description": "When toggled on, deleted objects stay deleted after death. Resets upon leaving and re-entering a level.",
 			"default": false
 		},
 		"enable-chat-votes": {
 			"type": "bool",
 			"name": "Enable Chat Votes",
-			"description": "enable chat votes",
+			"description": "When toggled on, allows a YouTube streamer's live chat to periodically vote to delete 5 objects from a list of up to 10.",
 			"default": false,
 			"enable-if": "persistent"
 		},
 		"youtube-stream-url": {
 			"type": "string",
 			"name": "YouTube Stream URL or ID",
-			"description": "youtuber",
 			"default": "",
 			"enable-if": "persistent && enable-chat-votes"
 		},
 		"chat-vote-frequency": {
 			"type": "int",
-			"name": "Chat Vote Frequency",
-			"description": "every _ events",
+			"name": "Chat Vote Every _ Events",
 			"default": 10,
 			"min": 1,
-			"max": 10,
+			"max": 20,
 			"enable-if": "persistent && enable-chat-votes"
 		},
 		"chat-vote-duration": {
 			"type": "float",
 			"name": "Chat Vote Duration (s)",
-			"description": "chat vote duration",
 			"default": 15.0,
-			"min": 15.0,
-			"max": 30.0,
+			"min": 10.0,
+			"max": 40.0,
 			"enable-if": "persistent && enable-chat-votes"
 		}
 	}
