@@ -28,7 +28,7 @@
 		},
 		"persistent": {
 			"type": "bool",
-			"name": "Persistent Deletions",
+			"name": "Persistent",
 			"description": "When toggled on, deleted objects stay deleted after death. Resets upon exiting and re-entering a level.",
 			"default": true
 		},
