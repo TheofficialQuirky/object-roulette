@@ -10,8 +10,8 @@
 	"name": "Object Roulette",
 	"version": "v1.0.0-alpha",
 	"developer": "theofficialquirky",
-	"description": "Let's go gambling! Also has YouTube integration",
-	"repository": "https://github.com",
+	"description": "Sily challenge mod with YouTube integration",
+	"repository": "https://github.com/theofficialquirky/object-roulette",
 	"tags": [
 		"joke"
 	],
@@ -28,14 +28,13 @@
 		},
 		"persistent": {
 			"type": "bool",
-			"name": "Persistent",
-			"description": "When toggled on, deleted objects stay deleted after death. Resets upon leaving and re-entering a level.",
-			"default": false
+			"name": "Persistent Deletions",
+			"description": "When toggled on, deleted objects stay deleted after death. Resets upon exiting and re-entering a level.",
+			"default": true
 		},
 		"enable-chat-votes": {
 			"type": "bool",
 			"name": "Enable Chat Votes",
-			"description": "When toggled on, allows a YouTube streamer's live chat to periodically vote to delete 5 objects from a list of up to 10.",
 			"default": false,
 			"enable-if": "persistent"
 		},
@@ -47,7 +46,8 @@
 		},
 		"chat-vote-frequency": {
 			"type": "int",
-			"name": "Chat Vote Every _ Events",
+			"name": "Chat Vote Frequency",
+			"description": "Trigger a chat vote every N events.",
 			"default": 10,
 			"min": 1,
 			"max": 20,
@@ -58,7 +58,23 @@
 			"name": "Chat Vote Duration (s)",
 			"default": 15.0,
 			"min": 10.0,
-			"max": 40.0,
+			"max": 30.0,
+			"enable-if": "persistent && enable-chat-votes"
+		},
+		"chat-vote-delete-count": {
+			"type": "int",
+			"name": "Chat Vote Deleted Options",
+			"default": 5,
+			"min": 1,
+			"max": 9,
+			"enable-if": "persistent && enable-chat-votes"
+		}
+		"chat-vote-choices": {
+			"type": "int",
+			"name": "Chat Vote Total Options",
+			"default": 10,
+			"min": 2,
+			"max": 10,
 			"enable-if": "persistent && enable-chat-votes"
 		}
 	}
