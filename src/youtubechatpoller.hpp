@@ -23,7 +23,7 @@ protected:
 		std::unordered_map<std::string, int> authorVotes;
 		std::function<void(int, int)> onVoteChanged;
 	};
-	static constexpr auto YT_HOST = "https://youtube.com";
+	static constexpr auto YT_HOST = "https://www.youtube.com";
 	static constexpr auto YT_CLIENT_VERSION = "2.20260101.00.00";
 	static constexpr size_t MAX_SEEN_IDS = 2000;
 	std::shared_ptr<State> m_state = std::make_shared<State>();
