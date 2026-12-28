@@ -396,7 +396,7 @@ public:
 	void onSpinFinished() {
 		if (m_pendingWinnerID > 0) {
 			if (m_onDeleteObject) m_onDeleteObject(m_pendingWinnerID);
-			updateRemovedBanner({ m_pendingWinnerID }, true, false);
+			m_lastRemovedIDs = { m_pendingWinnerID };
 		}
 		if (m_pendingWinnerIndex >= 0 && m_pendingWinnerIndex < static_cast<int>(m_pool.size())) {
 			int nextStart = m_pendingWinnerIndex;
