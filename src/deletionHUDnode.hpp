@@ -40,6 +40,7 @@ protected:
 	cocos2d::CCNode* m_strip = nullptr;
 	bool m_isSpinning = false;
 	bool m_isVoting = false;
+	bool m_popNextBanner = false;
 	float m_spinElapsed = 0.f;
 	float m_spinDuration = 5.f;
 	float m_spinTargetX = 0.f;
@@ -136,8 +137,10 @@ protected:
 		}
 		return cell;
 	}
-	void updateRemovedBanner(std::span<const int> objIDs, bool popScale, bool slidePos) {
+	void updateRemovedBanner(std::span<const int> objIDs, bool slidePos) {
 		using namespace cocos2d;
+		bool shouldPop = m_popNextBanner;
+		m_popNextBanner = false;
 		m_lastRemovedIDs.assign(objIDs.begin(), objIDs.end());
 		m_removedIconHolder->removeAllChildren();
 		float bannerY = getBannerY();
@@ -172,9 +175,9 @@ protected:
 			icon->setPosition({firstX + i * iconStep, 0.f});
 			m_removedIconHolder->addChild(icon);
 		}
-		if (popScale) {
-			m_statusLabel->setScale(0.52f);
-			m_statusLabel->runAction(CCEaseBackOut::create(CCScaleTo::create(0.25f, 0.42f)));
+		if (shouldPop) {
+			m_statusLabel->setScale(0.56f);
+			m_statusLabel->runAction(CCEaseBackOut::create(CCScaleTo::create(0.28f, 0.42f)));
 		}
 	}
 	std::vector<int> getSortedVoteOrder(bool shuffleTies) const {
@@ -235,13 +238,17 @@ protected:
 		m_isVoting = false;
 		m_voteCandidates.clear();
 		m_voteTimerLabel = nullptr;
-		if (!deletedBatch.empty()) m_lastRemovedIDs = std::move(deletedBatch);
+		if (!deletedBatch.empty()) {
+			m_lastRemovedIDs = std::move(deletedBatch);
+			m_popNextBanner = true;
+		}
 		startNextEvent(true);
 	}
 	void onSpinFinished() {
 		if (m_pendingWinnerID > 0) {
 			if (m_onDeleteObject) m_onDeleteObject(m_pendingWinnerID);
 			m_lastRemovedIDs = {m_pendingWinnerID};
+			m_popNextBanner = true;
 		}
 		if (m_pendingWinnerIndex >= 0 && m_pendingWinnerIndex < static_cast<int>(m_pool.size())) {
 			int nextStart = m_pendingWinnerIndex;
@@ -356,12 +363,13 @@ public:
 		m_voteTimerLabel = nullptr;
 		m_isSpinning = false;
 		m_isVoting = false;
+		m_popNextBanner = false;
 		m_pendingWinnerIndex = -1;
 		m_pendingWinnerID = -1;
 		m_eventCount = eventCount;
 		m_pool = pool;
 		showPanel(false, false);
-		updateRemovedBanner(lastRemovedIDs, false, false);
+		updateRemovedBanner(lastRemovedIDs, false);
 		if (!m_pool.empty()) startNextEvent(false);
 	}
 	void resetPool() {
@@ -373,7 +381,7 @@ public:
 			m_strip->removeAllChildren();
 			m_stripCells.clear();
 			showPanel(false, false);
-			updateRemovedBanner(m_lastRemovedIDs, false, animateSwap);
+			updateRemovedBanner(m_lastRemovedIDs, animateSwap);
 			return;
 		}
 		if (isChatVotesEnabled() && ((m_eventCount + 1) % getVoteFrequency() == 0) && m_pool.size() > 1) {
@@ -387,7 +395,7 @@ public:
 		m_isVoting = false;
 		m_isSpinning = true;
 		showPanel(false, animateSwap && cameFromVote);
-		updateRemovedBanner(m_lastRemovedIDs, cameFromVote, animateSwap);
+		updateRemovedBanner(m_lastRemovedIDs, animateSwap);
 		m_spinElapsed = 0.f;
 		m_spinDuration = getSpinDuration();
 		m_lastPassedSlot = 0;
@@ -420,7 +428,7 @@ public:
 		int choiceCount = std::min<int>(getVoteChoices(), tempPool.size());
 		m_activeVoteRows = choiceCount > 5 ? 2 : 1;
 		showPanel(true, animateSwap);
-		updateRemovedBanner(m_lastRemovedIDs, false, animateSwap);
+		updateRemovedBanner(m_lastRemovedIDs, animateSwap);
 		for (int i = 0; i < choiceCount; ++i) {
 			int picked = pickWeightedIndex(tempPool);
 			m_voteCandidates.push_back({tempPool[picked].objectID, 0, nullptr});
