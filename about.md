@@ -13,4 +13,4 @@ You must toggle **Persistent** on in order to use this setting. By default, chat
 In order to hook your stream, paste the **YouTube Stream URL or ID** into the settings menu. The ID is the string after "/watch?v=". This mod won't collect or send any user data or account info anywhere, it will only fetch public live chat messages directly from youtube.com using the provided URL or ID, and it will only do this while a chat vote is occurring. No YouTube account login, OAuth token or API key is required to use this setting. It doesn't even have to be your stream, which is useful for a sort of global multiplayer mode.
 
 ## What if it breaks?
-If the mod breaks for any reason please DM me (@theofficialquirky) with the bug and I will work to fix it as soon as possible. You can also DM me if you have any suggestions for the mod itself.
+If the mod breaks for any reason please DM me on Discord (@theofficialquirky) with the bug and I will work to fix it as soon as possible. You can also DM me if you have any suggestions for the mod itself.
